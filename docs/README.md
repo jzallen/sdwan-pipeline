@@ -1,0 +1,14 @@
+# Design docs
+
+Design notes for the SD-WAN monitoring pipeline exercise. The exercise source is in the zip at the project root.
+
+| Path | What it is |
+| --- | --- |
+| [adr/0001-dagster-polling-enrichment-publishing.md](adr/0001-dagster-polling-enrichment-publishing.md) | How the producer polls slow vendor hosts, enriches edges, and what it publishes |
+| [adr/0002-flink-incident-hold-timers.md](adr/0002-flink-incident-hold-timers.md) | How outages are held before incidents open, and how they resolve |
+| [features/network_incidents.feature](features/network_incidents.feature) | Incident rules as Gherkin scenarios, in business terms |
+| [diagrams/01-container.md](diagrams/01-container.md) | What runs and how data moves |
+| [diagrams/02-polling-sequence.md](diagrams/02-polling-sequence.md) | Two schedule ticks, showing per-host runs and the `host_3` overlap |
+| [diagrams/03-incident-state-machine.md](diagrams/03-incident-state-machine.md) | Per-device and per-link incident states |
+
+Diagrams are Mermaid, which GitHub and VS Code's Markdown preview render. The feature file is a written specification of the incident rules. It is not wired to automated tests.
