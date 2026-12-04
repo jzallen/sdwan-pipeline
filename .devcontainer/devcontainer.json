@@ -1,0 +1,60 @@
+{
+  "name": "sdwan-pipeline",
+
+  // Python 3.12 matches the Dagster image (python:3.12-slim).
+  // Current devcontainers images are based on Debian trixie.
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+
+  "features": {
+    // Java 17 + Maven match the Flink build (maven:3.9-eclipse-temurin-17, flink:1.20.1-java17).
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "17",
+      "jdkDistro": "tem",
+      "installMaven": true
+    },
+    // Runs its own Docker daemon inside the container, so `docker compose up --build` works here.
+    // "moby": false is required on Debian trixie: trixie ships no moby-* packages, so the
+    // default (moby: true) fails the build. false installs Docker CE from Docker's apt repo.
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {
+      "moby": false,
+      "dockerDashComposeVersion": "v2"
+    }
+  },
+
+  // Kafka, Flink, Dagster and the .NET build together need room.
+  "hostRequirements": {
+    "cpus": 4,
+    "memory": "8gb"
+  },
+
+  "forwardPorts": [8080, 3000, 8081, 8082, 9092],
+  "portsAttributes": {
+    "8080": { "label": "Vendor API / Swagger" },
+    "3000": { "label": "Dagster" },
+    "8081": { "label": "Flink" },
+    "8082": { "label": "Kafka UI" },
+    "9092": { "label": "Kafka", "onAutoForward": "silent" }
+  },
+
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "vscjava.vscode-java-pack",
+        "CucumberOpen.cucumber-official",
+        "ms-azuretools.vscode-docker",
+        "bierner.markdown-mermaid"
+      ],
+      "settings": {
+        "python.testing.pytestEnabled": true,
+        "python.testing.unittestEnabled": false,
+        "python.testing.cwd": "${workspaceFolder}/data-pipeline-exercise/dagster",
+        "python.testing.pytestArgs": ["."],
+        "java.configuration.updateBuildConfiguration": "automatic"
+      }
+    }
+  }
+}
