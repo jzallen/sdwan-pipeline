@@ -29,6 +29,7 @@ COMPANY_INVENTORY_PATH = "/company/inventory"
 
 _FIRST_ERROR_STATUS = 400
 _SHOWN_BODY_CHARACTERS = 120
+_JSON_TYPE_NAMES = {list: "array", dict: "object"}
 
 
 class ApiResponse(Protocol):
@@ -68,24 +69,26 @@ class VendorApiClient:
         """Every host the vendor serves, with its devices path and wait time."""
         url = self._url(HOSTS_PATH)
         subject = "the vendor host catalog"
-        return _to_array(self._get(url, subject), url, subject)
+        return self._get(url, subject, return_type=list)
 
     def fetch_host_devices(self, host: str) -> VendorDevicesResponse:
         """The device snapshot of one host. Waits out the host's vendor delay."""
         url = self._url(f"/vendor/{quote(host, safe='')}/devices")
         subject = f"host '{host}'"
-        return _to_object(self._get(url, subject), url, subject)
+        return self._get(url, subject, return_type=dict)
 
     def fetch_company_inventory(self) -> CompanyInventoryResponse:
         """Every company inventory row, including rows with no vendor device."""
         url = self._url(COMPANY_INVENTORY_PATH)
         subject = "the company inventory"
-        return _to_object(self._get(url, subject), url, subject)
+        return self._get(url, subject, return_type=dict)
 
     def _url(self, path: str) -> str:
         return f"{self._base_url}{path}"
 
-    def _get(self, url: str, subject: str) -> Any:
+    def _get(
+        self, url: str, subject: str, *, return_type: type[list] | type[dict]
+    ) -> Any:
         try:
             response = self._transport(url, timeout=self._timeout_seconds)
         except requests.Timeout as timeout:
@@ -95,23 +98,14 @@ class VendorApiClient:
         except requests.RequestException as failure:
             raise VendorApiCallFailed(url, subject, str(failure)) from failure
         _refuse_error_status(response, url, subject)
-        return _json_body(response, url, subject)
-
-
-def _to_array(body: Any, url: str, subject: str) -> Any:
-    if isinstance(body, list):
-        return body
-    raise VendorApiResponseError(
-        url, subject, f"expected a JSON array, got {type(body).__name__}"
-    )
-
-
-def _to_object(body: Any, url: str, subject: str) -> Any:
-    if isinstance(body, dict):
-        return body
-    raise VendorApiResponseError(
-        url, subject, f"expected a JSON object, got {type(body).__name__}"
-    )
+        body = _json_body(response, url, subject)
+        if isinstance(body, return_type):
+            return body
+        raise VendorApiResponseError(
+            url,
+            subject,
+            f"expected a JSON {_JSON_TYPE_NAMES[return_type]}, got {type(body).__name__}",
+        )
 
 
 def _refuse_error_status(response: ApiResponse, url: str, subject: str) -> None:
