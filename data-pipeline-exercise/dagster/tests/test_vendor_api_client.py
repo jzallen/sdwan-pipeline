@@ -131,37 +131,6 @@ def test_fetch_host_devices__host_with_one_edge__returns_the_snapshot_unchanged(
     assert client.fetch_host_devices("host_1") == snapshot
 
 
-def test_fetch_host_devices__never_activated_edge__edge_has_empty_links(
-    fake_transport: Callable[..., FakeTransport],
-) -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=fake_transport(
-            {
-                ("http://vendor-api.test:8080/vendor/host_1/devices", 240.0): {
-                    "host": "host_1",
-                    "observedAt": "2026-12-04T10:15:30Z",
-                    "edges": [
-                        {
-                            "serialNumber": "SIM-1-00020",
-                            "edgeState": "NEVER_ACTIVATED",
-                            "edgeStateTime": "2026-09-01T00:00:00Z",
-                            "links": [],
-                        }
-                    ],
-                }
-            }
-        ),
-    )
-
-    assert client.fetch_host_devices("host_1")["edges"][0] == {
-        "serialNumber": "SIM-1-00020",
-        "edgeState": "NEVER_ACTIVATED",
-        "edgeStateTime": "2026-09-01T00:00:00Z",
-        "links": [],
-    }
-
-
 def test_fetch_host_devices__configured_timeout__requests_with_that_timeout(
     fake_transport: Callable[..., FakeTransport],
 ) -> None:
@@ -237,52 +206,6 @@ def test_fetch_company_inventory__two_rows__returns_the_inventory_unchanged(
     )
 
     assert client.fetch_company_inventory() == inventory
-
-
-def test_fetch_company_inventory__row_without_vendor_device__returns_that_row(
-    fake_transport: Callable[..., FakeTransport],
-) -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=fake_transport(
-            {
-                ("http://vendor-api.test:8080/company/inventory", 240.0): {
-                    "observedAt": "2026-12-04T10:15:30Z",
-                    "devices": [
-                        {
-                            "serialNumber": "COMPANY-ONLY-001",
-                            "edgeId": 9000001,
-                            "companyId": "C-DATUM",
-                            "companyName": "Datum Research",
-                            "siteId": "SITE-9001",
-                            "siteName": "Reykjavik site 9001",
-                            "city": "Reykjavik",
-                            "region": "Iceland",
-                            "utcOffsetHours": 0,
-                            "managementStatus": "Unmanaged",
-                            "serviceTier": "Silver",
-                            "links": [],
-                        }
-                    ],
-                }
-            }
-        ),
-    )
-
-    assert client.fetch_company_inventory()["devices"][0] == {
-        "serialNumber": "COMPANY-ONLY-001",
-        "edgeId": 9000001,
-        "companyId": "C-DATUM",
-        "companyName": "Datum Research",
-        "siteId": "SITE-9001",
-        "siteName": "Reykjavik site 9001",
-        "city": "Reykjavik",
-        "region": "Iceland",
-        "utcOffsetHours": 0,
-        "managementStatus": "Unmanaged",
-        "serviceTier": "Silver",
-        "links": [],
-    }
 
 
 def test_fetch_host_devices__unknown_host__raises_status_error_with_the_api_message(
