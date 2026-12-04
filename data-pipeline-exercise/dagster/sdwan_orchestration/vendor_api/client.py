@@ -7,7 +7,7 @@ TypedDicts in `schemas`. No `requests` exception leaves this module.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional
+from typing import Any, Optional, Protocol
 from urllib.parse import quote
 
 import requests
@@ -31,19 +31,34 @@ _FIRST_ERROR_STATUS = 400
 _SHOWN_BODY_CHARACTERS = 120
 
 
+class VendorApiResponse(Protocol):
+    """The whole of an HTTP response this client reads."""
+
+    status_code: int
+    text: str
+
+    def json(self) -> Any: ...
+
+
+class Transport(Protocol):
+    """How this client sends a GET. `requests.get` satisfies it."""
+
+    def __call__(self, url: str, *, timeout: float) -> VendorApiResponse: ...
+
+
 class VendorApiClient:
     """Reads vendor hosts, one host's devices, and the company inventory.
 
     It retries nothing: ADR-0001 keeps retry with backoff as a follow-up.
     `transport` defaults to `requests.get`, which holds no connection state;
-    pass another `(url, timeout=...)` callable to drive a test double.
+    pass any other `Transport` to drive a test double.
     """
 
     def __init__(
         self,
         base_url: str,
         timeout_seconds: float = HTTP_TIMEOUT_SECONDS,
-        transport: Optional[Callable[..., Any]] = None,
+        transport: Optional[Transport] = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout_seconds = timeout_seconds
@@ -96,7 +111,7 @@ class VendorApiClient:
         return _json_body(response, url, subject)
 
 
-def _refuse_error_status(response: Any, url: str, subject: str) -> None:
+def _refuse_error_status(response: VendorApiResponse, url: str, subject: str) -> None:
     if response.status_code < _FIRST_ERROR_STATUS:
         return
     raise VendorApiStatusError(
@@ -104,7 +119,7 @@ def _refuse_error_status(response: Any, url: str, subject: str) -> None:
     )
 
 
-def _json_body(response: Any, url: str, subject: str) -> Any:
+def _json_body(response: VendorApiResponse, url: str, subject: str) -> Any:
     try:
         return response.json()
     except ValueError as malformed:
@@ -113,7 +128,7 @@ def _json_body(response: Any, url: str, subject: str) -> Any:
         ) from malformed
 
 
-def _api_message(response: Any) -> str:
+def _api_message(response: VendorApiResponse) -> str:
     try:
         body = response.json()
     except ValueError:
@@ -123,7 +138,7 @@ def _api_message(response: Any) -> str:
     return _body_start(response)
 
 
-def _body_start(response: Any) -> str:
+def _body_start(response: VendorApiResponse) -> str:
     text = response.text or ""
     if not text:
         return "an empty body"

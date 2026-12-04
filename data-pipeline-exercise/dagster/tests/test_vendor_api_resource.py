@@ -1,24 +1,16 @@
-"""How the Dagster resource is configured and what it passes to the client."""
+"""How the Dagster resource is configured and what it asks `requests.get` for."""
 
 from __future__ import annotations
 
 import importlib
+from unittest.mock import Mock
 
 import dagster as dg
 import pytest
 import requests
 
 from sdwan_orchestration.settings import SETTINGS, Settings
-from sdwan_orchestration.vendor_api import HTTP_TIMEOUT_SECONDS, VendorApiResource
-from tests.doubles import FakeTransport, Request, json_response
-from tests.payloads import COMPANY_INVENTORY, HOST_1_DEVICES, HOSTS
-
-CONFIGURED_BASE_URL = "http://configured:9000"
-ENVIRONMENT_BASE_URL = "http://vendor-from-env:9000"
-
-
-def test_vendor_api_resource__default__uses_settings_base_url() -> None:
-    assert VendorApiResource().base_url == SETTINGS.vendor_api_base
+from sdwan_orchestration.vendor_api import VendorApiResource
 
 
 def test_vendor_api_resource__settings_base_url_changed__default_follows_settings(
@@ -26,76 +18,95 @@ def test_vendor_api_resource__settings_base_url_changed__default_follows_setting
 ) -> None:
     from sdwan_orchestration.vendor_api import resource as resource_module
 
-    monkeypatch.setattr(SETTINGS, "vendor_api_base", ENVIRONMENT_BASE_URL)
+    monkeypatch.setattr(SETTINGS, "vendor_api_base", "http://vendor-from-settings:9000")
     try:
         reloaded = importlib.reload(resource_module)
-        assert reloaded.VendorApiResource().base_url == ENVIRONMENT_BASE_URL
+        assert reloaded.VendorApiResource().base_url == "http://vendor-from-settings:9000"
     finally:
         monkeypatch.undo()
         importlib.reload(resource_module)
 
 
 def test_vendor_api_resource__default__uses_the_240_second_timeout() -> None:
-    assert VendorApiResource().timeout_seconds == HTTP_TIMEOUT_SECONDS == 240.0
+    assert VendorApiResource().timeout_seconds == 240.0
 
 
 def test_settings__vendor_api_base_set__reads_it_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("VENDOR_API_BASE", ENVIRONMENT_BASE_URL)
+    monkeypatch.setenv("VENDOR_API_BASE", "http://vendor-from-env:9000")
 
-    assert Settings().vendor_api_base == ENVIRONMENT_BASE_URL
+    assert Settings().vendor_api_base == "http://vendor-from-env:9000"
 
 
-def test_list_hosts__configured_base_url__requests_that_base_url(
+def test_list_hosts__configured_base_url_and_timeout__requests_that_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    transport = FakeTransport(json_response(HOSTS))
-    monkeypatch.setattr(requests, "get", transport)
+    get = Mock(return_value=Mock(status_code=200, text="[]", json=Mock(return_value=[])))
+    monkeypatch.setattr(requests, "get", get)
 
-    VendorApiResource(base_url=f"{CONFIGURED_BASE_URL}/", timeout_seconds=99.0).list_hosts()
+    VendorApiResource(
+        base_url="http://configured:9000/", timeout_seconds=99.0
+    ).list_hosts()
 
-    assert transport.request == Request(f"{CONFIGURED_BASE_URL}/vendor/hosts", 99.0)
+    get.assert_called_once_with("http://configured:9000/vendor/hosts", timeout=99.0)
 
 
 def test_list_hosts__through_the_resource__returns_the_payload(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(requests, "get", FakeTransport(json_response(HOSTS)))
+    hosts = [
+        {
+            "host": "host_1",
+            "devicesPath": "/vendor/host_1/devices",
+            "deviceCount": 100,
+            "delayMinutes": 1,
+        }
+    ]
+    monkeypatch.setattr(
+        requests,
+        "get",
+        Mock(return_value=Mock(status_code=200, text="", json=Mock(return_value=hosts))),
+    )
 
-    assert VendorApiResource(base_url=CONFIGURED_BASE_URL).list_hosts() == HOSTS
+    assert VendorApiResource(base_url="http://configured:9000").list_hosts() == hosts
 
 
 def test_fetch_host_devices__through_the_resource__requests_the_devices_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    transport = FakeTransport(json_response(HOST_1_DEVICES))
-    monkeypatch.setattr(requests, "get", transport)
+    get = Mock(return_value=Mock(status_code=200, text="{}", json=Mock(return_value={})))
+    monkeypatch.setattr(requests, "get", get)
 
-    VendorApiResource(base_url=CONFIGURED_BASE_URL).fetch_host_devices("host_1")
+    VendorApiResource(base_url="http://configured:9000").fetch_host_devices("host_1")
 
-    assert transport.request == Request(
-        f"{CONFIGURED_BASE_URL}/vendor/host_1/devices", HTTP_TIMEOUT_SECONDS
+    get.assert_called_once_with(
+        "http://configured:9000/vendor/host_1/devices", timeout=240.0
     )
 
 
 def test_fetch_company_inventory__through_the_resource__requests_the_inventory_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    transport = FakeTransport(json_response(COMPANY_INVENTORY))
-    monkeypatch.setattr(requests, "get", transport)
+    get = Mock(return_value=Mock(status_code=200, text="{}", json=Mock(return_value={})))
+    monkeypatch.setattr(requests, "get", get)
 
-    VendorApiResource(base_url=CONFIGURED_BASE_URL).fetch_company_inventory()
+    VendorApiResource(base_url="http://configured:9000").fetch_company_inventory()
 
-    assert transport.request == Request(
-        f"{CONFIGURED_BASE_URL}/company/inventory", HTTP_TIMEOUT_SECONDS
-    )
+    get.assert_called_once_with("http://configured:9000/company/inventory", timeout=240.0)
 
 
 def test_asset__fake_vendor_api_resource__materializes_from_the_fake() -> None:
     class FakeVendorApi:
         def list_hosts(self) -> list[dict]:
-            return HOSTS
+            return [
+                {
+                    "host": "host_1",
+                    "devicesPath": "/vendor/host_1/devices",
+                    "deviceCount": 100,
+                    "delayMinutes": 1,
+                }
+            ]
 
     @dg.asset(required_resource_keys={"vendor_api"})
     def polled_hosts(context) -> list[str]:
@@ -107,4 +118,4 @@ def test_asset__fake_vendor_api_resource__materializes_from_the_fake() -> None:
         instance=dg.DagsterInstance.ephemeral(),
     )
 
-    assert result.output_for_node("polled_hosts") == ["host_1", "host_2", "host_3"]
+    assert result.output_for_node("polled_hosts") == ["host_1"]
