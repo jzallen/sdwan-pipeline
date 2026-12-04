@@ -277,16 +277,23 @@ def test_list_hosts__other_transport_failure__raises_call_failed_error() -> None
         client.list_hosts()
 
 
-def test_list_hosts__body_is_not_json__raises_response_error() -> None:
+@pytest.mark.parametrize(
+    "content_type, body",
+    [
+        ("text/html", b"<html><body><h1>502 Bad Gateway</h1></body></html>"),
+        ("application/xml", b"<?xml version=\"1.0\"?><hosts><host>host_1</host></hosts>"),
+    ],
+    ids=["html", "xml"],
+)
+def test_list_hosts__html_or_xml_body__raises_response_error(
+    content_type: str, body: bytes
+) -> None:
+    response = requests.Response()
+    response.status_code = 200
+    response.headers["Content-Type"] = content_type
+    response._content = body
     client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=Mock(
-            return_value=Mock(
-                status_code=200,
-                text="<html>502 bad gateway</html>",
-                json=Mock(side_effect=ValueError("not json")),
-            )
-        ),
+        base_url="http://vendor-api.test:8080", transport=Mock(return_value=response)
     )
 
     with pytest.raises(VendorApiResponseError):
