@@ -31,7 +31,6 @@ from .schemas import (
     VendorDevicesResponse,
     VendorHost,
 )
-from .timestamps import VENDOR_TIME_FORMAT, parse_vendor_time
 
 __all__ = [
     "ApiResponse",
@@ -44,7 +43,6 @@ __all__ = [
     "Link",
     "LinkState",
     "Transport",
-    "VENDOR_TIME_FORMAT",
     "VendorApiCallFailed",
     "VendorApiClient",
     "VendorApiError",
@@ -55,5 +53,4 @@ __all__ = [
     "VendorApiUnreachable",
     "VendorDevicesResponse",
     "VendorHost",
-    "parse_vendor_time",
 ]

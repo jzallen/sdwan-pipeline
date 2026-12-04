@@ -215,7 +215,17 @@ def test_fetch_host_devices__unknown_host__raises_status_error(
         client.fetch_host_devices("host_9")
 
 
-def test_fetch_host_devices__server_error__raises_status_error() -> None:
+@pytest.mark.parametrize(
+    "method, arguments",
+    [
+        ("list_hosts", ()),
+        ("fetch_host_devices", ("host_1",)),
+        ("fetch_company_inventory", ()),
+    ],
+)
+def test_every_method__server_error__raises_status_error(
+    method: str, arguments: tuple
+) -> None:
     client = VendorApiClient(
         base_url="http://vendor-api.test:8080",
         transport=Mock(
@@ -228,23 +238,49 @@ def test_fetch_host_devices__server_error__raises_status_error() -> None:
     )
 
     with pytest.raises(VendorApiStatusError):
-        client.fetch_host_devices("host_1")
+        getattr(client, method)(*arguments)
 
 
-def test_fetch_company_inventory__server_error__raises_status_error() -> None:
+@pytest.mark.parametrize(
+    "status_code, error",
+    [(200, VendorApiResponseError), (503, VendorApiStatusError)],
+    ids=["ok", "unavailable"],
+)
+def test_list_hosts__empty_body__raises_vendor_api_error(
+    status_code: int, error: type[Exception]
+) -> None:
+    response = requests.Response()
+    response.status_code = status_code
+    response._content = b""
+    client = VendorApiClient(
+        base_url="http://vendor-api.test:8080", transport=Mock(return_value=response)
+    )
+
+    with pytest.raises(error):
+        client.list_hosts()
+
+
+def test_fetch_host_devices__host_needing_escaping__requests_the_escaped_url(
+    fake_transport: Callable[..., FakeTransport],
+) -> None:
     client = VendorApiClient(
         base_url="http://vendor-api.test:8080",
-        transport=Mock(
-            return_value=Mock(
-                status_code=500,
-                text="Internal Server Error",
-                json=Mock(side_effect=ValueError("not json")),
-            )
+        transport=fake_transport(
+            {
+                ("http://vendor-api.test:8080/vendor/host%2F..%2Fadmin/devices", 240.0): {
+                    "host": "host/../admin",
+                    "observedAt": "2026-12-04T10:15:30Z",
+                    "edges": [],
+                }
+            }
         ),
     )
 
-    with pytest.raises(VendorApiStatusError):
-        client.fetch_company_inventory()
+    assert client.fetch_host_devices("host/../admin") == {
+        "host": "host/../admin",
+        "observedAt": "2026-12-04T10:15:30Z",
+        "edges": [],
+    }
 
 
 def test_fetch_host_devices__call_times_out__raises_timeout_error() -> None:

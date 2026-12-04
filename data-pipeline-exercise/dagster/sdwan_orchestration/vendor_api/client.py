@@ -7,7 +7,7 @@ TypedDicts in `schemas`. No `requests` exception leaves this module.
 
 from __future__ import annotations
 
-from typing import Any, Optional, Protocol
+from typing import Any, Protocol
 from urllib.parse import quote
 
 import requests
@@ -59,7 +59,7 @@ class VendorApiClient:
         self,
         base_url: str,
         timeout_seconds: float = HTTP_TIMEOUT_SECONDS,
-        transport: Optional[Transport] = None,
+        transport: Transport | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout_seconds = timeout_seconds
@@ -120,9 +120,12 @@ def _json_body(response: ApiResponse, url: str, subject: str) -> Any:
     try:
         return response.json()
     except ValueError as malformed:
-        raise VendorApiResponseError(
-            url, subject, f"the body is not JSON; it starts with {_body_start(response)}"
-        ) from malformed
+        problem = (
+            f"the body is not JSON; it starts with {_body_start(response)}"
+            if response.text
+            else "the body is empty"
+        )
+        raise VendorApiResponseError(url, subject, problem) from malformed
 
 
 def _api_message(response: ApiResponse) -> str:

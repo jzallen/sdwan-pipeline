@@ -2,8 +2,9 @@
 
 Builds the client from configuration, so an asset asks for devices without
 knowing a base URL, a timeout or `requests`. The client keeps no connection
-state, so one per call costs nothing. A test or a job swaps in a fake by
-registering another object with the same three methods under `vendor_api`.
+state, so building one per call is safe; each call opens a new connection.
+A test or a job swaps in a fake by registering another object with the same
+three methods under `vendor_api`.
 """
 
 from __future__ import annotations
