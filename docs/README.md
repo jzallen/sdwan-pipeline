@@ -1,6 +1,6 @@
 # Design docs
 
-Design notes for the SD-WAN monitoring pipeline exercise. The exercise source is in the zip at the project root.
+Design notes for the SD-WAN monitoring pipeline exercise. The exercise source is in [`data-pipeline-exercise/`](../data-pipeline-exercise/), extracted unchanged from the zip at the project root, which is kept as the original.
 
 | Path | What it is |
 | --- | --- |
