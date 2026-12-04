@@ -56,23 +56,23 @@ SCHEMA_VERSION = 1
 DeviceStatus = Literal["HEALTHY", "OUTAGE", "NOT_MONITORED"]
 LinkStatus = Literal["HEALTHY", "FAILED", "UNKNOWN"]
 
-CONNECTED = "CONNECTED"
-NEVER_ACTIVATED = "NEVER_ACTIVATED"
+_CONNECTED = "CONNECTED"
+_NEVER_ACTIVATED = "NEVER_ACTIVATED"
 
 _DEVICE_STATUS_BY_EDGE_STATE: dict[str, DeviceStatus] = {
-    CONNECTED: "HEALTHY",
+    _CONNECTED: "HEALTHY",
     "OFFLINE": "OUTAGE",
-    NEVER_ACTIVATED: "NOT_MONITORED",
+    _NEVER_ACTIVATED: "NOT_MONITORED",
 }
 _LINK_STATUS_BY_LINK_STATE: dict[str, LinkStatus] = {
     "STABLE": "HEALTHY",
     "DISCONNECTED": "FAILED",
 }
 
-UNJUDGED_DEVICE_STATUS: DeviceStatus = "NOT_MONITORED"
+_UNJUDGED_DEVICE_STATUS: DeviceStatus = "NOT_MONITORED"
 """What an `edgeState` this module cannot judge derives to."""
 
-UNJUDGED_LINK_STATUS: LinkStatus = "UNKNOWN"
+_UNJUDGED_LINK_STATUS: LinkStatus = "UNKNOWN"
 """What a link derives to while its device's state says nothing about it."""
 
 
@@ -121,16 +121,16 @@ def device_status(edge_state: str) -> DeviceStatus:
     """What `edge_state` says about the device: `CONNECTED` is HEALTHY,
     `OFFLINE` is OUTAGE, `NEVER_ACTIVATED` and anything unexpected are
     NOT_MONITORED."""
-    return _DEVICE_STATUS_BY_EDGE_STATE.get(edge_state, UNJUDGED_DEVICE_STATUS)
+    return _DEVICE_STATUS_BY_EDGE_STATE.get(edge_state, _UNJUDGED_DEVICE_STATUS)
 
 
 def link_status(edge_state: str, link_state: str) -> LinkStatus:
     """What `link_state` says about the link, which is nothing unless the
     device is `CONNECTED`: then `STABLE` is HEALTHY and `DISCONNECTED` is
     FAILED. Every other combination is UNKNOWN."""
-    if edge_state != CONNECTED:
-        return UNJUDGED_LINK_STATUS
-    return _LINK_STATUS_BY_LINK_STATE.get(link_state, UNJUDGED_LINK_STATUS)
+    if edge_state != _CONNECTED:
+        return _UNJUDGED_LINK_STATUS
+    return _LINK_STATUS_BY_LINK_STATE.get(link_state, _UNJUDGED_LINK_STATUS)
 
 
 def index_inventory(inventory: CompanyInventoryResponse) -> Mapping[str, CompanyDevice]:
@@ -203,7 +203,7 @@ def enrich_devices(
 
 def _record_links(edge: Edge, company_device: CompanyDevice | None) -> list[RecordLink]:
     edge_state = edge["edgeState"]
-    if edge_state == NEVER_ACTIVATED:
+    if edge_state == _NEVER_ACTIVATED:
         return []
     circuits = _circuits_by_interface(company_device)
     return [
@@ -248,11 +248,7 @@ def _company_details(company_device: CompanyDevice | None) -> CompanyDetails | N
 
 
 __all__ = [
-    "CONNECTED",
-    "NEVER_ACTIVATED",
     "SCHEMA_VERSION",
-    "UNJUDGED_DEVICE_STATUS",
-    "UNJUDGED_LINK_STATUS",
     "CompanyDetails",
     "DeviceStatus",
     "LinkStatus",

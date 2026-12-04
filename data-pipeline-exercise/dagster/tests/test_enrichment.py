@@ -6,7 +6,9 @@ vendor payloads carry only the fields enrichment reads, the way
 `test_vendor_api_client.py` writes them.
 
 The property tests cover states no fixed payload lists, including states the
-vendor contract does not declare.
+vendor contract does not declare. Their edges and their inventory rows draw
+serials from one pool, so a drawn snapshot mixes matched with unmatched
+devices, and the drawn inventory always holds a row with no vendor edge.
 """
 
 from __future__ import annotations
@@ -28,6 +30,9 @@ from sdwan_orchestration.enrichment import (
 )
 
 DEVICE_STATUSES = {"HEALTHY", "OUTAGE", "NOT_MONITORED"}
+
+EDGE_STATES = ("CONNECTED", "OFFLINE", "NEVER_ACTIVATED", "SUSPENDED", "")
+"""Every `edgeState` the vendor contract declares, plus two it does not."""
 
 
 def test_device_status__every_vendor_edge_state__maps_to_its_device_status() -> None:
@@ -89,10 +94,10 @@ def test_link_status__link_state_the_contract_does_not_declare__is_unknown() -> 
     }
 
 
-def test_index_inventory__rows_with_a_company_only_row__keyed_by_serial_number() -> (
+def test_index_inventory__duplicate_serial_and_a_company_only_row__keeps_the_last_row_of_each_serial() -> (
     None
 ):
-    vendor_row = {
+    first_row = {
         "serialNumber": "SIM-1-00021",
         "companyId": "C-NORTH",
         "companyName": "Northwind Clinics",
@@ -103,6 +108,19 @@ def test_index_inventory__rows_with_a_company_only_row__keyed_by_serial_number()
         "utcOffsetHours": -5,
         "managementStatus": "Managed",
         "serviceTier": "Platinum",
+        "links": [],
+    }
+    reprovisioned_row = {
+        "serialNumber": "SIM-1-00021",
+        "companyId": "C-NORTH",
+        "companyName": "Northwind Clinics",
+        "siteId": "SITE-1099",
+        "siteName": "Chicago site 1099",
+        "city": "Chicago",
+        "region": "Illinois",
+        "utcOffsetHours": -5,
+        "managementStatus": "Managed",
+        "serviceTier": "Gold",
         "links": [],
     }
     company_only_row = {
@@ -120,8 +138,14 @@ def test_index_inventory__rows_with_a_company_only_row__keyed_by_serial_number()
     }
 
     assert index_inventory(
-        {"observedAt": "2026-12-04T10:15:30Z", "devices": [vendor_row, company_only_row]}
-    ) == {"SIM-1-00021": vendor_row, "COMPANY-ONLY-001": company_only_row}
+        {
+            "observedAt": "2026-12-04T10:15:30Z",
+            "devices": [first_row, company_only_row, reprovisioned_row],
+        }
+    ) == {
+        "SIM-1-00021": reprovisioned_row,
+        "COMPANY-ONLY-001": company_only_row,
+    }
 
 
 def test_enrich_edge__connected_with_two_stable_links__healthy_device_and_links() -> (
@@ -338,7 +362,7 @@ def test_enrich_edge__never_activated_edge_with_links__not_monitored_and_no_link
     }
 
 
-def test_enrich_edge__serial_in_inventory__company_details_and_a_circuit_per_link() -> (
+def test_enrich_edge__serial_in_inventory__company_details_and_a_circuit_for_each_matched_interface() -> (
     None
 ):
     edge = {
@@ -376,13 +400,7 @@ def test_enrich_edge__serial_in_inventory__company_details_and_a_circuit_per_lin
                     "circuitId": "CKT-SIM-1-00021-GE1",
                     "carrier": "Metro Fiber",
                     "displayName": "Chicago primary",
-                },
-                {
-                    "interface": "GE2",
-                    "circuitId": "CKT-SIM-1-00021-GE2",
-                    "carrier": "Lakeshore Broadband",
-                    "displayName": "Chicago backup",
-                },
+                }
             ],
         }
     }
@@ -415,87 +433,9 @@ def test_enrich_edge__serial_in_inventory__company_details_and_a_circuit_per_lin
                 "state": "DISCONNECTED",
                 "lastActive": "2026-12-04T09:30:00Z",
                 "linkStatus": "FAILED",
-                "circuitId": "CKT-SIM-1-00021-GE2",
-                "carrier": "Lakeshore Broadband",
-            },
-        ],
-        "inventoryMatched": True,
-        "company": {
-            "companyId": "C-NORTH",
-            "companyName": "Northwind Clinics",
-            "siteId": "SITE-1021",
-            "siteName": "Chicago site 1021",
-            "city": "Chicago",
-            "region": "Illinois",
-            "utcOffsetHours": -5,
-            "managementStatus": "Managed",
-            "serviceTier": "Platinum",
-        },
-        "runId": "run-1",
-    }
-
-
-def test_enrich_edge__inventory_row_without_that_interface__link_circuit_is_null() -> (
-    None
-):
-    edge = {
-        "serialNumber": "SIM-1-00021",
-        "edgeState": "CONNECTED",
-        "edgeStateTime": "2026-09-01T00:00:00Z",
-        "links": [
-            {
-                "interface": "GE2",
-                "state": "STABLE",
-                "lastActive": "2026-12-04T10:15:30Z",
-            }
-        ],
-    }
-    inventory_by_serial = {
-        "SIM-1-00021": {
-            "serialNumber": "SIM-1-00021",
-            "companyId": "C-NORTH",
-            "companyName": "Northwind Clinics",
-            "siteId": "SITE-1021",
-            "siteName": "Chicago site 1021",
-            "city": "Chicago",
-            "region": "Illinois",
-            "utcOffsetHours": -5,
-            "managementStatus": "Managed",
-            "serviceTier": "Platinum",
-            "links": [
-                {
-                    "interface": "GE1",
-                    "circuitId": "CKT-SIM-1-00021-GE1",
-                    "carrier": "Metro Fiber",
-                    "displayName": "Chicago primary",
-                }
-            ],
-        }
-    }
-
-    assert enrich_edge(
-        edge,
-        host="host_1",
-        observed_at="2026-12-04T10:15:30Z",
-        inventory_by_serial=inventory_by_serial,
-        run_id="run-1",
-    ) == {
-        "schemaVersion": 1,
-        "serialNumber": "SIM-1-00021",
-        "host": "host_1",
-        "observedAt": "2026-12-04T10:15:30Z",
-        "edgeState": "CONNECTED",
-        "edgeStateTime": "2026-09-01T00:00:00Z",
-        "deviceStatus": "HEALTHY",
-        "links": [
-            {
-                "interface": "GE2",
-                "state": "STABLE",
-                "lastActive": "2026-12-04T10:15:30Z",
-                "linkStatus": "HEALTHY",
                 "circuitId": None,
                 "carrier": None,
-            }
+            },
         ],
         "inventoryMatched": True,
         "company": {
@@ -518,13 +458,13 @@ def test_enrich_edge__serial_missing_from_inventory__published_with_no_company()
 ):
     edge = {
         "serialNumber": "SIM-1-00019",
-        "edgeState": "OFFLINE",
-        "edgeStateTime": "2026-12-04T10:05:00Z",
+        "edgeState": "CONNECTED",
+        "edgeStateTime": "2026-09-01T00:00:00Z",
         "links": [
             {
                 "interface": "GE1",
-                "state": "DISCONNECTED",
-                "lastActive": "2026-12-04T10:04:30Z",
+                "state": "STABLE",
+                "lastActive": "2026-12-04T10:15:30Z",
             }
         ],
     }
@@ -562,15 +502,15 @@ def test_enrich_edge__serial_missing_from_inventory__published_with_no_company()
         "serialNumber": "SIM-1-00019",
         "host": "host_1",
         "observedAt": "2026-12-04T10:15:30Z",
-        "edgeState": "OFFLINE",
-        "edgeStateTime": "2026-12-04T10:05:00Z",
-        "deviceStatus": "OUTAGE",
+        "edgeState": "CONNECTED",
+        "edgeStateTime": "2026-09-01T00:00:00Z",
+        "deviceStatus": "HEALTHY",
         "links": [
             {
                 "interface": "GE1",
-                "state": "DISCONNECTED",
-                "lastActive": "2026-12-04T10:04:30Z",
-                "linkStatus": "UNKNOWN",
+                "state": "STABLE",
+                "lastActive": "2026-12-04T10:15:30Z",
+                "linkStatus": "HEALTHY",
                 "circuitId": None,
                 "carrier": None,
             }
@@ -834,88 +774,24 @@ def test_enrich_devices__host_list_and_a_company_only_row__one_record_per_edge_i
         ],
     }
 
-    assert enrich_devices(
+    records = enrich_devices(
         devices,
         inventory_by_serial=index_inventory(inventory),
         run_id="run-1",
-    ) == [
-        {
-            "schemaVersion": 1,
-            "serialNumber": "SIM-1-00021",
-            "host": "host_1",
-            "observedAt": "2026-12-04T10:15:30Z",
-            "edgeState": "CONNECTED",
-            "edgeStateTime": "2026-09-01T00:00:00Z",
-            "deviceStatus": "HEALTHY",
-            "links": [
-                {
-                    "interface": "GE1",
-                    "state": "STABLE",
-                    "lastActive": "2026-12-04T10:15:30Z",
-                    "linkStatus": "HEALTHY",
-                    "circuitId": "CKT-SIM-1-00021-GE1",
-                    "carrier": "Metro Fiber",
-                }
-            ],
-            "inventoryMatched": True,
-            "company": {
-                "companyId": "C-NORTH",
-                "companyName": "Northwind Clinics",
-                "siteId": "SITE-1021",
-                "siteName": "Chicago site 1021",
-                "city": "Chicago",
-                "region": "Illinois",
-                "utcOffsetHours": -5,
-                "managementStatus": "Managed",
-                "serviceTier": "Platinum",
-            },
-            "runId": "run-1",
-        },
-        {
-            "schemaVersion": 1,
-            "serialNumber": "SIM-1-00019",
-            "host": "host_1",
-            "observedAt": "2026-12-04T10:15:30Z",
-            "edgeState": "OFFLINE",
-            "edgeStateTime": "2026-12-04T10:05:00Z",
-            "deviceStatus": "OUTAGE",
-            "links": [
-                {
-                    "interface": "GE1",
-                    "state": "DISCONNECTED",
-                    "lastActive": "2026-12-04T10:04:30Z",
-                    "linkStatus": "UNKNOWN",
-                    "circuitId": None,
-                    "carrier": None,
-                }
-            ],
-            "inventoryMatched": False,
-            "company": None,
-            "runId": "run-1",
-        },
-        {
-            "schemaVersion": 1,
-            "serialNumber": "SIM-1-00013",
-            "host": "host_1",
-            "observedAt": "2026-12-04T10:15:30Z",
-            "edgeState": "NEVER_ACTIVATED",
-            "edgeStateTime": "2026-08-01T00:00:00Z",
-            "deviceStatus": "NOT_MONITORED",
-            "links": [],
-            "inventoryMatched": True,
-            "company": {
-                "companyId": "C-NORTH",
-                "companyName": "Northwind Clinics",
-                "siteId": "SITE-1013",
-                "siteName": "Chicago site 1013",
-                "city": "Chicago",
-                "region": "Illinois",
-                "utcOffsetHours": -5,
-                "managementStatus": "Managed",
-                "serviceTier": "Gold",
-            },
-            "runId": "run-1",
-        },
+    )
+
+    assert [
+        (
+            record["serialNumber"],
+            record["deviceStatus"],
+            len(record["links"]),
+            record["inventoryMatched"],
+        )
+        for record in records
+    ] == [
+        ("SIM-1-00021", "HEALTHY", 1, True),
+        ("SIM-1-00019", "OUTAGE", 1, False),
+        ("SIM-1-00013", "NOT_MONITORED", 0, True),
     ]
 
 
@@ -927,7 +803,7 @@ def test_enrichment__imported_on_its_own__loads_no_dagster_requests_or_kafka() -
     )
 
     probed = subprocess.run(
-        [sys.executable, "-c", probe],
+        [sys.executable, "-E", "-c", probe],
         cwd=Path(__file__).resolve().parents[1],
         capture_output=True,
         text=True,
@@ -935,6 +811,45 @@ def test_enrichment__imported_on_its_own__loads_no_dagster_requests_or_kafka() -
     )
 
     assert (probed.returncode, probed.stdout.strip()) == (0, "[]"), probed.stderr
+
+
+SERIALS = ["SIM-1-00013", "SIM-1-00019", "SIM-1-00021"]
+"""The pool both the drawn edges and the drawn inventory rows pick from, so a
+snapshot mixes serials the inventory knows with serials it does not."""
+
+
+def _company_row(serial: str, interfaces: tuple[str, ...]) -> dict[str, Any]:
+    """One inventory row, with a circuit on each of `interfaces`."""
+    return {
+        "serialNumber": serial,
+        "companyId": "C-NORTH",
+        "companyName": "Northwind Clinics",
+        "siteId": f"SITE-{serial}",
+        "siteName": f"Chicago site of {serial}",
+        "city": "Chicago",
+        "region": "Illinois",
+        "utcOffsetHours": -5,
+        "managementStatus": "Managed",
+        "serviceTier": "Platinum",
+        "links": [
+            {
+                "interface": interface,
+                "circuitId": f"CKT-{serial}-{interface}",
+                "carrier": "Metro Fiber",
+                "displayName": f"Chicago {interface}",
+            }
+            for interface in interfaces
+        ],
+    }
+
+
+def _inventory_of(serials: list[str]) -> dict[str, Any]:
+    """An inventory holding `serials` plus a row with no vendor edge at all."""
+    return {
+        "observedAt": "2026-12-04T06:00:00Z",
+        "devices": [_company_row(serial, ("GE1", "GE2")) for serial in serials]
+        + [_company_row("COMPANY-ONLY-001", ())],
+    }
 
 
 def _any_link() -> st.SearchStrategy[dict[str, Any]]:
@@ -948,37 +863,56 @@ def _any_link() -> st.SearchStrategy[dict[str, Any]]:
     )
 
 
-def _any_edge() -> st.SearchStrategy[dict[str, Any]]:
+def _any_edge(
+    edge_states: tuple[str, ...], min_links: int
+) -> st.SearchStrategy[dict[str, Any]]:
     """An edge whose `edgeState` may be one the vendor contract never declares."""
     return st.fixed_dictionaries(
         {
-            "serialNumber": st.sampled_from(
-                ["SIM-1-00013", "SIM-1-00019", "SIM-1-00021"]
-            ),
-            "edgeState": st.sampled_from(
-                ["CONNECTED", "OFFLINE", "NEVER_ACTIVATED", "SUSPENDED", ""]
-            ),
+            "serialNumber": st.sampled_from(SERIALS),
+            "edgeState": st.sampled_from(edge_states),
             "edgeStateTime": st.just("2026-12-04T09:00:00Z"),
-            "links": st.lists(_any_link(), max_size=3),
+            "links": st.lists(_any_link(), min_size=min_links, max_size=3),
         }
     )
 
 
-def _any_host_snapshot() -> st.SearchStrategy[dict[str, Any]]:
+def _any_host_snapshot(
+    edge_states: tuple[str, ...] = EDGE_STATES,
+    min_edges: int = 0,
+    min_links: int = 0,
+) -> st.SearchStrategy[dict[str, Any]]:
     return st.fixed_dictionaries(
         {
             "host": st.sampled_from(["host_1", "host_2", "host_3"]),
             "observedAt": st.just("2026-12-04T10:15:30Z"),
-            "edges": st.lists(_any_edge(), max_size=6),
+            "edges": st.lists(
+                _any_edge(edge_states, min_links), min_size=min_edges, max_size=6
+            ),
         }
     )
 
 
-@given(_any_host_snapshot())
+def _any_inventory() -> st.SearchStrategy[dict[str, Any]]:
+    return st.builds(
+        _inventory_of,
+        st.lists(
+            st.sampled_from(SERIALS), unique=True, min_size=1, max_size=len(SERIALS)
+        ),
+    )
+
+
+def _any_run_id() -> st.SearchStrategy[str]:
+    return st.sampled_from(["run-1", "2b9f1c74-run", "0"])
+
+
+@given(_any_host_snapshot(), _any_inventory(), _any_run_id())
 def test_enrich_devices__any_host_snapshot__gives_every_record_one_known_device_status(
-    devices: dict[str, Any],
+    devices: dict[str, Any], inventory: dict[str, Any], run_id: str
 ) -> None:
-    records = enrich_devices(devices, inventory_by_serial={}, run_id="run-1")
+    records = enrich_devices(
+        devices, inventory_by_serial=index_inventory(inventory), run_id=run_id
+    )
 
     statuses = [record["deviceStatus"] for record in records]
     assert (len(statuses), set(statuses) - DEVICE_STATUSES) == (
@@ -987,24 +921,65 @@ def test_enrich_devices__any_host_snapshot__gives_every_record_one_known_device_
     )
 
 
-@given(_any_host_snapshot())
-def test_enrich_devices__any_host_snapshot__never_fails_a_link_of_an_offline_device(
-    devices: dict[str, Any],
+@given(
+    _any_host_snapshot(edge_states=("OFFLINE",), min_edges=1, min_links=1),
+    _any_inventory(),
+    _any_run_id(),
+)
+def test_enrich_devices__any_offline_host_snapshot__gives_every_link_unknown_and_none_failed(
+    devices: dict[str, Any], inventory: dict[str, Any], run_id: str
 ) -> None:
-    records = enrich_devices(devices, inventory_by_serial={}, run_id="run-1")
+    records = enrich_devices(
+        devices, inventory_by_serial=index_inventory(inventory), run_id=run_id
+    )
 
-    offline = [record for record in records if record["edgeState"] == "OFFLINE"]
     assert {
-        link["linkStatus"] for record in offline for link in record["links"]
-    } <= {"UNKNOWN"}
+        link["linkStatus"] for record in records for link in record["links"]
+    } == {"UNKNOWN"}
 
 
-@given(_any_host_snapshot())
+@given(_any_host_snapshot(), _any_inventory(), _any_run_id())
 def test_enrich_devices__any_host_snapshot__keeps_one_record_per_edge_in_order(
-    devices: dict[str, Any],
+    devices: dict[str, Any], inventory: dict[str, Any], run_id: str
 ) -> None:
-    records = enrich_devices(devices, inventory_by_serial={}, run_id="run-1")
+    records = enrich_devices(
+        devices, inventory_by_serial=index_inventory(inventory), run_id=run_id
+    )
 
     assert [record["serialNumber"] for record in records] == [
         edge["serialNumber"] for edge in devices["edges"]
     ]
+
+
+@given(_any_host_snapshot(), _any_inventory(), _any_run_id())
+def test_enrich_devices__any_host_snapshot__matches_company_exactly_for_a_serial_in_inventory(
+    devices: dict[str, Any], inventory: dict[str, Any], run_id: str
+) -> None:
+    inventory_by_serial = index_inventory(inventory)
+
+    records = enrich_devices(
+        devices, inventory_by_serial=inventory_by_serial, run_id=run_id
+    )
+
+    assert [
+        (record["serialNumber"], record["inventoryMatched"], record["company"] is None)
+        for record in records
+    ] == [
+        (
+            edge["serialNumber"],
+            edge["serialNumber"] in inventory_by_serial,
+            edge["serialNumber"] not in inventory_by_serial,
+        )
+        for edge in devices["edges"]
+    ]
+
+
+@given(_any_host_snapshot(min_edges=1), _any_inventory(), _any_run_id())
+def test_enrich_devices__any_host_snapshot__carries_the_run_id_on_every_record(
+    devices: dict[str, Any], inventory: dict[str, Any], run_id: str
+) -> None:
+    records = enrich_devices(
+        devices, inventory_by_serial=index_inventory(inventory), run_id=run_id
+    )
+
+    assert {record["runId"] for record in records} == {run_id}
