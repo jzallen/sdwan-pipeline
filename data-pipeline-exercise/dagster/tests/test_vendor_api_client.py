@@ -116,7 +116,47 @@ def test_fetch_host_devices__default_timeout__requests_devices_route_and_returns
         ),
     )
 
-    assert client.fetch_host_devices("host_1") == snapshot
+    assert (
+        client.fetch_host_devices(
+            {
+                "host": "host_1",
+                "devicesPath": "/vendor/host_1/devices",
+                "deviceCount": 100,
+                "delayMinutes": 1,
+            }
+        )
+        == snapshot
+    )
+
+
+def test_fetch_host_devices__host_with_other_devices_path__requests_that_path(
+    fake_transport: Callable[..., FakeTransport],
+) -> None:
+    client = VendorApiClient(
+        base_url="http://vendor-api.test:8080",
+        transport=fake_transport(
+            {
+                ("http://vendor-api.test:8080/v2/edges/host_1", 240.0): {
+                    "host": "host_1",
+                    "observedAt": "2026-12-04T10:15:30Z",
+                    "edges": [],
+                }
+            }
+        ),
+    )
+
+    assert client.fetch_host_devices(
+        {
+            "host": "host_1",
+            "devicesPath": "/v2/edges/host_1",
+            "deviceCount": 0,
+            "delayMinutes": 1,
+        }
+    ) == {
+        "host": "host_1",
+        "observedAt": "2026-12-04T10:15:30Z",
+        "edges": [],
+    }
 
 
 def test_fetch_host_devices__configured_timeout__requests_with_that_timeout(
@@ -136,7 +176,14 @@ def test_fetch_host_devices__configured_timeout__requests_with_that_timeout(
         ),
     )
 
-    assert client.fetch_host_devices("host_1") == {
+    assert client.fetch_host_devices(
+        {
+            "host": "host_1",
+            "devicesPath": "/vendor/host_1/devices",
+            "deviceCount": 100,
+            "delayMinutes": 1,
+        }
+    ) == {
         "host": "host_1",
         "observedAt": "2026-12-04T10:15:30Z",
         "edges": [],
@@ -212,14 +259,31 @@ def test_fetch_host_devices__unknown_host__raises_status_error(
     )
 
     with pytest.raises(VendorApiStatusError):
-        client.fetch_host_devices("host_9")
+        client.fetch_host_devices(
+            {
+                "host": "host_9",
+                "devicesPath": "/vendor/host_9/devices",
+                "deviceCount": 0,
+                "delayMinutes": 9,
+            }
+        )
 
 
 @pytest.mark.parametrize(
     "method, arguments",
     [
         ("list_hosts", ()),
-        ("fetch_host_devices", ("host_1",)),
+        (
+            "fetch_host_devices",
+            (
+                {
+                    "host": "host_1",
+                    "devicesPath": "/vendor/host_1/devices",
+                    "deviceCount": 100,
+                    "delayMinutes": 1,
+                },
+            ),
+        ),
         ("fetch_company_inventory", ()),
     ],
 )
@@ -260,29 +324,6 @@ def test_list_hosts__empty_body__raises_vendor_api_error(
         client.list_hosts()
 
 
-def test_fetch_host_devices__host_needing_escaping__requests_the_escaped_url(
-    fake_transport: Callable[..., FakeTransport],
-) -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=fake_transport(
-            {
-                ("http://vendor-api.test:8080/vendor/host%2F..%2Fadmin/devices", 240.0): {
-                    "host": "host/../admin",
-                    "observedAt": "2026-12-04T10:15:30Z",
-                    "edges": [],
-                }
-            }
-        ),
-    )
-
-    assert client.fetch_host_devices("host/../admin") == {
-        "host": "host/../admin",
-        "observedAt": "2026-12-04T10:15:30Z",
-        "edges": [],
-    }
-
-
 def test_fetch_host_devices__call_times_out__raises_timeout_error() -> None:
     client = VendorApiClient(
         base_url="http://vendor-api.test:8080",
@@ -290,7 +331,14 @@ def test_fetch_host_devices__call_times_out__raises_timeout_error() -> None:
     )
 
     with pytest.raises(VendorApiTimeout):
-        client.fetch_host_devices("host_3")
+        client.fetch_host_devices(
+            {
+                "host": "host_3",
+                "devicesPath": "/vendor/host_3/devices",
+                "deviceCount": 1000,
+                "delayMinutes": 3,
+            }
+        )
 
 
 def test_list_hosts__connection_refused__raises_unreachable_error() -> None:
@@ -317,7 +365,7 @@ def test_list_hosts__other_transport_failure__raises_call_failed_error() -> None
     "content_type, body",
     [
         ("text/html", b"<html><body><h1>502 Bad Gateway</h1></body></html>"),
-        ("application/xml", b"<?xml version=\"1.0\"?><hosts><host>host_1</host></hosts>"),
+        ("application/xml", b'<?xml version="1.0"?><hosts><host>host_1</host></hosts>'),
     ],
     ids=["html", "xml"],
 )
@@ -361,7 +409,14 @@ def test_fetch_host_devices__json_array_instead_of_object__raises_response_error
     )
 
     with pytest.raises(VendorApiResponseError):
-        client.fetch_host_devices("host_1")
+        client.fetch_host_devices(
+            {
+                "host": "host_1",
+                "devicesPath": "/vendor/host_1/devices",
+                "deviceCount": 100,
+                "delayMinutes": 1,
+            }
+        )
 
 
 @pytest.mark.parametrize(
@@ -377,7 +432,17 @@ def test_fetch_host_devices__json_array_instead_of_object__raises_response_error
     "method, arguments",
     [
         ("list_hosts", ()),
-        ("fetch_host_devices", ("host_1",)),
+        (
+            "fetch_host_devices",
+            (
+                {
+                    "host": "host_1",
+                    "devicesPath": "/vendor/host_1/devices",
+                    "deviceCount": 100,
+                    "delayMinutes": 1,
+                },
+            ),
+        ),
         ("fetch_company_inventory", ()),
     ],
 )

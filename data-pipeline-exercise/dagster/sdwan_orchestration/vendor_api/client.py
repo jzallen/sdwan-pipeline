@@ -8,7 +8,6 @@ TypedDicts in `schemas`. No `requests` exception leaves this module.
 from __future__ import annotations
 
 from typing import Any, Protocol
-from urllib.parse import quote
 
 import requests
 
@@ -71,10 +70,11 @@ class VendorApiClient:
         subject = "the vendor host catalog"
         return self._get(url, subject, return_type=list)
 
-    def fetch_host_devices(self, host: str) -> VendorDevicesResponse:
-        """The device snapshot of one host. Waits out the host's vendor delay."""
-        url = self._url(f"/vendor/{quote(host, safe='')}/devices")
-        subject = f"host '{host}'"
+    def fetch_host_devices(self, host: VendorHost) -> VendorDevicesResponse:
+        """The device snapshot of one host, fetched from the `devicesPath` that
+        `list_hosts()` gave for it. Waits out the host's vendor delay."""
+        url = self._url(host["devicesPath"])
+        subject = f"host '{host['host']}'"
         return self._get(url, subject, return_type=dict)
 
     def fetch_company_inventory(self) -> CompanyInventoryResponse:

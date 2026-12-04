@@ -30,7 +30,7 @@ class VendorApiResource(dg.ConfigurableResource):
     def list_hosts(self) -> list[VendorHost]:
         return self._client().list_hosts()
 
-    def fetch_host_devices(self, host: str) -> VendorDevicesResponse:
+    def fetch_host_devices(self, host: VendorHost) -> VendorDevicesResponse:
         return self._client().fetch_host_devices(host)
 
     def fetch_company_inventory(self) -> CompanyInventoryResponse:
