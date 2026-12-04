@@ -7,7 +7,7 @@ assets: every call answers with models from `models` or raises a
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from urllib.parse import quote
 
 import requests
@@ -30,24 +30,27 @@ COMPANY_INVENTORY_PATH = "/company/inventory"
 
 _NOT_FOUND = 404
 _FIRST_ERROR_STATUS = 400
+_FIRST_SERVER_ERROR_STATUS = 500
 
 
 class VendorApiClient:
     """Reads vendor hosts, one host's devices, and the company inventory.
 
     It retries nothing: ADR-0001 keeps retry with backoff as a follow-up.
-    Pass `session` to drive the client against a test double.
+    `transport` defaults to `requests.get`, which opens and closes a connection
+    per call and so needs no session lifecycle; pass another callable with the
+    same `(url, timeout=...)` shape to drive the client against a test double.
     """
 
     def __init__(
         self,
         base_url: str,
         timeout_seconds: float = HTTP_TIMEOUT_SECONDS,
-        session: Optional[Any] = None,
+        transport: Optional[Callable[..., Any]] = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout_seconds = timeout_seconds
-        self._session = session if session is not None else requests.Session()
+        self._transport = transport if transport is not None else requests.get
 
     def list_hosts(self) -> tuple[VendorHost, ...]:
         """Every host the vendor serves, with its devices path and wait time."""
@@ -69,7 +72,7 @@ class VendorApiClient:
 
     def _get(self, url: str, subject: str) -> Any:
         try:
-            response = self._session.get(url, timeout=self._timeout_seconds)
+            response = self._transport(url, timeout=self._timeout_seconds)
         except requests.Timeout as timeout:
             raise VendorApiTimeout(self._timed_out(url, subject)) from timeout
         except requests.ConnectionError as unreachable:
@@ -88,7 +91,7 @@ class VendorApiClient:
         raise VendorApiStatusError(
             f"The vendor API refused GET {url} for {subject} with HTTP {status}: "
             f"{_api_message(response)}. {_cause_of(status)} "
-            f"{_remedy_for(status, self._base_url)}",
+            f"{_remedy_for(status, self._base_url, url)}",
             status_code=status,
         )
 
@@ -144,18 +147,25 @@ def _api_message(response: Any) -> str:
 def _cause_of(status: int) -> str:
     if status == _NOT_FOUND:
         return "The route or the host is unknown to the vendor API."
-    return "The vendor API reported a failure of its own while answering."
+    if status >= _FIRST_SERVER_ERROR_STATUS:
+        return "The vendor API reported a failure of its own while answering."
+    return "The vendor API rejected the request as this client sent it."
 
 
-def _remedy_for(status: int, base_url: str) -> str:
+def _remedy_for(status: int, base_url: str, url: str) -> str:
     if status == _NOT_FOUND:
         return (
             f"Fix: list the hosts the API serves with `curl -s {base_url}/vendor/hosts` "
             "and poll one of those."
         )
+    if status >= _FIRST_SERVER_ERROR_STATUS:
+        return (
+            f"Fix: check the API with `curl -s {base_url}/health` and "
+            "`docker compose logs vendor-api`, then run the job again."
+        )
     return (
-        f"Fix: check the API with `curl -s {base_url}/health` and "
-        "`docker compose logs vendor-api`, then run the job again."
+        f"Fix: compare the request with the contract using `curl -s -i {url}`, and "
+        "correct the route or host this client asks for."
     )
 
 

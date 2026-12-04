@@ -4,12 +4,7 @@
 client without Dagster, for use in a plain test or script.
 """
 
-from .client import (
-    COMPANY_INVENTORY_PATH,
-    HOSTS_PATH,
-    HTTP_TIMEOUT_SECONDS,
-    VendorApiClient,
-)
+from .client import HTTP_TIMEOUT_SECONDS, VendorApiClient
 from .errors import (
     VendorApiError,
     VendorApiResponseError,
@@ -31,7 +26,6 @@ from .models import (
 from .resource import VendorApiResource
 
 __all__ = [
-    "COMPANY_INVENTORY_PATH",
     "CompanyDevice",
     "CompanyInventory",
     "CompanyLink",
@@ -39,7 +33,6 @@ __all__ = [
     "EdgeLink",
     "EdgeSnapshot",
     "EdgeState",
-    "HOSTS_PATH",
     "HTTP_TIMEOUT_SECONDS",
     "LinkState",
     "VendorApiClient",

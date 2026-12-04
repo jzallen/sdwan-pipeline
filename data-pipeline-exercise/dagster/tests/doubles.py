@@ -1,4 +1,4 @@
-"""Test doubles for the vendor API: a session stand-in and canned responses.
+"""Test doubles for the vendor API: a transport stand-in and canned responses.
 
 The responses are real `requests.Response` objects, so `.json()`, `.text` and
 the status handling under test run the library's own code instead of a
@@ -16,14 +16,14 @@ import requests
 
 @dataclass(frozen=True)
 class Call:
-    """One recorded `get`, so a test can assert URL and timeout."""
+    """One recorded call, so a test can assert URL and timeout."""
 
     url: str
     timeout: Optional[float]
 
 
-class FakeSession:
-    """Answers every GET with one prepared response, or raises one error."""
+class FakeTransport:
+    """Stands in for `requests.get`: one prepared response, or one error."""
 
     def __init__(
         self,
@@ -34,7 +34,7 @@ class FakeSession:
         self._error = error
         self.calls: list[Call] = []
 
-    def get(self, url: str, timeout: Optional[float] = None) -> requests.Response:
+    def __call__(self, url: str, timeout: Optional[float] = None) -> requests.Response:
         self.calls.append(Call(url=url, timeout=timeout))
         if self._error is not None:
             raise self._error

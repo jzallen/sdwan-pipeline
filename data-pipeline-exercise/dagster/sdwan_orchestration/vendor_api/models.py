@@ -3,18 +3,19 @@
 Plain frozen dataclasses: no Dagster, no HTTP and no JSON knowledge. The wire
 mapping lives in `parsing`, so a vendor field rename touches one module.
 
-Fields are limited to what the `network-events` record contract in
-docs/adr/0001-dagster-polling-enrichment-publishing.md reads. The vendor sends
-more (edge name, model number, ip address, vpn state, ...); add a field here
-when a consumer needs it.
+Edge fields are limited to what the `network-events` record contract in
+docs/adr/0001-dagster-polling-enrichment-publishing.md reads; inventory rows
+carry the columns PALM-23 asks for, including each circuit's `display_name`.
+The vendor sends more (edge name, model number, ip address, vpn state, ...);
+add a field here when a consumer needs it.
 """
 
 from dataclasses import dataclass
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 
 
-class EdgeState(str, Enum):
+class EdgeState(StrEnum):
     """State of a device as the vendor reports it."""
 
     CONNECTED = "CONNECTED"
@@ -22,7 +23,7 @@ class EdgeState(str, Enum):
     NEVER_ACTIVATED = "NEVER_ACTIVATED"
 
 
-class LinkState(str, Enum):
+class LinkState(StrEnum):
     """State of one link of a device as the vendor reports it."""
 
     STABLE = "STABLE"
