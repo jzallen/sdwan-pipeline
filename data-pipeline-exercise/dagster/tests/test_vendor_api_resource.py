@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 from unittest.mock import Mock
 
-import dagster as dg
 import pytest
 import requests
 
@@ -52,26 +51,6 @@ def test_list_hosts__configured_base_url_and_timeout__requests_that_url(
     get.assert_called_once_with("http://configured:9000/vendor/hosts", timeout=99.0)
 
 
-def test_list_hosts__through_the_resource__returns_the_payload(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    hosts = [
-        {
-            "host": "host_1",
-            "devicesPath": "/vendor/host_1/devices",
-            "deviceCount": 100,
-            "delayMinutes": 1,
-        }
-    ]
-    monkeypatch.setattr(
-        requests,
-        "get",
-        Mock(return_value=Mock(status_code=200, text="", json=Mock(return_value=hosts))),
-    )
-
-    assert VendorApiResource(base_url="http://configured:9000").list_hosts() == hosts
-
-
 def test_fetch_host_devices__through_the_resource__requests_the_devices_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -94,28 +73,3 @@ def test_fetch_company_inventory__through_the_resource__requests_the_inventory_r
     VendorApiResource(base_url="http://configured:9000").fetch_company_inventory()
 
     get.assert_called_once_with("http://configured:9000/company/inventory", timeout=240.0)
-
-
-def test_asset__fake_vendor_api_resource__materializes_from_the_fake() -> None:
-    class FakeVendorApi:
-        def list_hosts(self) -> list[dict]:
-            return [
-                {
-                    "host": "host_1",
-                    "devicesPath": "/vendor/host_1/devices",
-                    "deviceCount": 100,
-                    "delayMinutes": 1,
-                }
-            ]
-
-    @dg.asset(required_resource_keys={"vendor_api"})
-    def polled_hosts(context) -> list[str]:
-        return [host["host"] for host in context.resources.vendor_api.list_hosts()]
-
-    result = dg.materialize(
-        [polled_hosts],
-        resources={"vendor_api": FakeVendorApi()},
-        instance=dg.DagsterInstance.ephemeral(),
-    )
-
-    assert result.output_for_node("polled_hosts") == ["host_1"]

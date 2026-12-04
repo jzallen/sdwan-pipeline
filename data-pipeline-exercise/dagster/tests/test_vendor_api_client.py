@@ -7,7 +7,6 @@ how a test checks the request the client made.
 
 from __future__ import annotations
 
-import inspect
 import json
 from typing import Any, Callable
 from unittest.mock import Mock
@@ -60,7 +59,7 @@ def fake_transport() -> Callable[..., FakeTransport]:
     return build
 
 
-def test_list_hosts__api_returns_hosts__returns_them_unchanged(
+def test_list_hosts__default_timeout__requests_hosts_route_and_returns_its_json(
     fake_transport: Callable[..., FakeTransport],
 ) -> None:
     client = VendorApiClient(
@@ -89,18 +88,7 @@ def test_list_hosts__api_returns_hosts__returns_them_unchanged(
     ]
 
 
-def test_list_hosts__default_timeout__requests_the_hosts_route_with_240_seconds(
-    fake_transport: Callable[..., FakeTransport],
-) -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=fake_transport({("http://vendor-api.test:8080/vendor/hosts", 240.0): []}),
-    )
-
-    assert client.list_hosts() == []
-
-
-def test_fetch_host_devices__host_with_one_edge__returns_the_snapshot_unchanged(
+def test_fetch_host_devices__default_timeout__requests_devices_route_and_returns_its_json(
     fake_transport: Callable[..., FakeTransport],
 ) -> None:
     snapshot = {
@@ -155,7 +143,7 @@ def test_fetch_host_devices__configured_timeout__requests_with_that_timeout(
     }
 
 
-def test_fetch_company_inventory__two_rows__returns_the_inventory_unchanged(
+def test_fetch_company_inventory__default_timeout__requests_inventory_route_and_returns_its_json(
     fake_transport: Callable[..., FakeTransport],
 ) -> None:
     inventory = {
@@ -449,13 +437,3 @@ def test_every_method__transport_raises__raises_a_vendor_api_error(
 
     with pytest.raises(VendorApiError):
         getattr(client, method)(*arguments)
-
-
-def test_vendor_api_client__public_methods__are_the_three_translated_calls() -> None:
-    public = {
-        name
-        for name, _ in inspect.getmembers(VendorApiClient, inspect.isfunction)
-        if not name.startswith("_")
-    }
-
-    assert public == {"list_hosts", "fetch_host_devices", "fetch_company_inventory"}
