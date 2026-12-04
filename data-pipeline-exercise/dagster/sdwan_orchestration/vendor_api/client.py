@@ -31,7 +31,7 @@ _FIRST_ERROR_STATUS = 400
 _SHOWN_BODY_CHARACTERS = 120
 
 
-class VendorApiResponse(Protocol):
+class ApiResponse(Protocol):
     """The whole of an HTTP response this client reads."""
 
     status_code: int
@@ -43,7 +43,7 @@ class VendorApiResponse(Protocol):
 class Transport(Protocol):
     """How this client sends a GET. `requests.get` satisfies it."""
 
-    def __call__(self, url: str, *, timeout: float) -> VendorApiResponse: ...
+    def __call__(self, url: str, *, timeout: float) -> ApiResponse: ...
 
 
 class VendorApiClient:
@@ -111,7 +111,7 @@ class VendorApiClient:
         return _json_body(response, url, subject)
 
 
-def _refuse_error_status(response: VendorApiResponse, url: str, subject: str) -> None:
+def _refuse_error_status(response: ApiResponse, url: str, subject: str) -> None:
     if response.status_code < _FIRST_ERROR_STATUS:
         return
     raise VendorApiStatusError(
@@ -119,7 +119,7 @@ def _refuse_error_status(response: VendorApiResponse, url: str, subject: str) ->
     )
 
 
-def _json_body(response: VendorApiResponse, url: str, subject: str) -> Any:
+def _json_body(response: ApiResponse, url: str, subject: str) -> Any:
     try:
         return response.json()
     except ValueError as malformed:
@@ -128,7 +128,7 @@ def _json_body(response: VendorApiResponse, url: str, subject: str) -> Any:
         ) from malformed
 
 
-def _api_message(response: VendorApiResponse) -> str:
+def _api_message(response: ApiResponse) -> str:
     try:
         body = response.json()
     except ValueError:
@@ -138,7 +138,7 @@ def _api_message(response: VendorApiResponse) -> str:
     return _body_start(response)
 
 
-def _body_start(response: VendorApiResponse) -> str:
+def _body_start(response: ApiResponse) -> str:
     text = response.text or ""
     if not text:
         return "an empty body"

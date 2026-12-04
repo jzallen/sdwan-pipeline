@@ -7,9 +7,9 @@ decoded JSON described in `schemas`.
 
 from .client import (
     HTTP_TIMEOUT_SECONDS,
+    ApiResponse,
     Transport,
     VendorApiClient,
-    VendorApiResponse,
 )
 from .errors import (
     VendorApiCallFailed,
@@ -34,6 +34,7 @@ from .schemas import (
 from .timestamps import VENDOR_TIME_FORMAT, parse_vendor_time
 
 __all__ = [
+    "ApiResponse",
     "CompanyDevice",
     "CompanyInventoryResponse",
     "CompanyLink",
@@ -48,7 +49,6 @@ __all__ = [
     "VendorApiClient",
     "VendorApiError",
     "VendorApiResource",
-    "VendorApiResponse",
     "VendorApiResponseError",
     "VendorApiStatusError",
     "VendorApiTimeout",
