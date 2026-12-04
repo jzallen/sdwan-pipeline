@@ -3,4 +3,9 @@
 **/target/
 **/__pycache__/
 **/*.pyc
+**/.pytest_cache/
 .dagster_home/
+*.whl
+**/*.egg-info/
+**/.venv/
+**/dist/
