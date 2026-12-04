@@ -1,6 +1,7 @@
 import dagster as dg
 
 from sdwan_orchestration.settings import SETTINGS
+from sdwan_orchestration.vendor_api import VendorApiResource
 
 
 @dg.asset(description="Confirms the code location loaded. The exercise replaces this asset.")
@@ -14,4 +15,7 @@ def pipeline_scaffold(context) -> dict:
     }
 
 
-defs = dg.Definitions(assets=[pipeline_scaffold])
+defs = dg.Definitions(
+    assets=[pipeline_scaffold],
+    resources={"vendor_api": VendorApiResource()},
+)
