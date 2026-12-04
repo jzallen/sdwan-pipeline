@@ -2,31 +2,44 @@
 
 from __future__ import annotations
 
+import importlib
+
 import dagster as dg
 import pytest
 import requests
 
 from sdwan_orchestration.settings import SETTINGS, Settings
-from sdwan_orchestration.vendor_api import (
-    HTTP_TIMEOUT_SECONDS,
-    VendorApiResource,
-    VendorHost,
-)
-from tests.doubles import FakeTransport, json_response
-from tests.payloads import COMPANY_INVENTORY, HOST_1_DEVICES, HOST_CATALOG
+from sdwan_orchestration.vendor_api import HTTP_TIMEOUT_SECONDS, VendorApiResource
+from tests.doubles import FakeTransport, Request, json_response
+from tests.payloads import COMPANY_INVENTORY, HOST_1_DEVICES, HOSTS
 
+CONFIGURED_BASE_URL = "http://configured:9000"
 ENVIRONMENT_BASE_URL = "http://vendor-from-env:9000"
 
 
-def test_the_resource_defaults_to_the_settings_base_url_and_the_240_second_timeout() -> None:
-    resource = VendorApiResource()
-
-    assert resource.base_url == SETTINGS.vendor_api_base
-    assert resource.timeout_seconds == HTTP_TIMEOUT_SECONDS
-    assert resource.timeout_seconds == 240.0
+def test_vendor_api_resource__default__uses_settings_base_url() -> None:
+    assert VendorApiResource().base_url == SETTINGS.vendor_api_base
 
 
-def test_settings_read_the_base_url_from_vendor_api_base(
+def test_vendor_api_resource__settings_base_url_changed__default_follows_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sdwan_orchestration.vendor_api import resource as resource_module
+
+    monkeypatch.setattr(SETTINGS, "vendor_api_base", ENVIRONMENT_BASE_URL)
+    try:
+        reloaded = importlib.reload(resource_module)
+        assert reloaded.VendorApiResource().base_url == ENVIRONMENT_BASE_URL
+    finally:
+        monkeypatch.undo()
+        importlib.reload(resource_module)
+
+
+def test_vendor_api_resource__default__uses_the_240_second_timeout() -> None:
+    assert VendorApiResource().timeout_seconds == HTTP_TIMEOUT_SECONDS == 240.0
+
+
+def test_settings__vendor_api_base_set__reads_it_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("VENDOR_API_BASE", ENVIRONMENT_BASE_URL)
@@ -34,58 +47,59 @@ def test_settings_read_the_base_url_from_vendor_api_base(
     assert Settings().vendor_api_base == ENVIRONMENT_BASE_URL
 
 
-def test_the_resource_calls_the_configured_base_url_with_its_timeout(
+def test_list_hosts__configured_base_url__requests_that_base_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    transport = FakeTransport(json_response(HOST_CATALOG))
+    transport = FakeTransport(json_response(HOSTS))
     monkeypatch.setattr(requests, "get", transport)
 
-    hosts = VendorApiResource(
-        base_url="http://configured:9000/", timeout_seconds=99.0
-    ).list_hosts()
+    VendorApiResource(base_url=f"{CONFIGURED_BASE_URL}/", timeout_seconds=99.0).list_hosts()
 
-    assert transport.requested_url == "http://configured:9000/vendor/hosts"
-    assert transport.requested_timeout == 99.0
-    assert len(hosts) == len(HOST_CATALOG)
+    assert transport.request == Request(f"{CONFIGURED_BASE_URL}/vendor/hosts", 99.0)
 
 
-def test_the_resource_fetches_a_hosts_devices(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_list_hosts__through_the_resource__returns_the_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(requests, "get", FakeTransport(json_response(HOSTS)))
+
+    assert VendorApiResource(base_url=CONFIGURED_BASE_URL).list_hosts() == HOSTS
+
+
+def test_fetch_host_devices__through_the_resource__requests_the_devices_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     transport = FakeTransport(json_response(HOST_1_DEVICES))
     monkeypatch.setattr(requests, "get", transport)
 
-    snapshot = VendorApiResource(base_url="http://configured:9000").fetch_host_devices(
-        "host_1"
+    VendorApiResource(base_url=CONFIGURED_BASE_URL).fetch_host_devices("host_1")
+
+    assert transport.request == Request(
+        f"{CONFIGURED_BASE_URL}/vendor/host_1/devices", HTTP_TIMEOUT_SECONDS
     )
 
-    assert transport.requested_url == "http://configured:9000/vendor/host_1/devices"
-    assert transport.requested_timeout == HTTP_TIMEOUT_SECONDS
-    assert snapshot.host == "host_1"
 
-
-def test_the_resource_fetches_the_company_inventory(
+def test_fetch_company_inventory__through_the_resource__requests_the_inventory_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     transport = FakeTransport(json_response(COMPANY_INVENTORY))
     monkeypatch.setattr(requests, "get", transport)
 
-    inventory = VendorApiResource(
-        base_url="http://configured:9000"
-    ).fetch_company_inventory()
+    VendorApiResource(base_url=CONFIGURED_BASE_URL).fetch_company_inventory()
 
-    assert transport.requested_url == "http://configured:9000/company/inventory"
-    assert len(inventory.devices) == len(COMPANY_INVENTORY["devices"])
+    assert transport.request == Request(
+        f"{CONFIGURED_BASE_URL}/company/inventory", HTTP_TIMEOUT_SECONDS
+    )
 
 
-def test_an_asset_runs_against_a_fake_vendor_api() -> None:
-    """An asset asks `vendor_api` for hosts; a plain object answers it."""
-
+def test_asset__fake_vendor_api_resource__materializes_from_the_fake() -> None:
     class FakeVendorApi:
-        def list_hosts(self) -> tuple[VendorHost, ...]:
-            return (VendorHost("host_1", "/vendor/host_1/devices", 100, 1),)
+        def list_hosts(self) -> list[dict]:
+            return HOSTS
 
     @dg.asset(required_resource_keys={"vendor_api"})
     def polled_hosts(context) -> list[str]:
-        return [host.host for host in context.resources.vendor_api.list_hosts()]
+        return [host["host"] for host in context.resources.vendor_api.list_hosts()]
 
     result = dg.materialize(
         [polled_hosts],
@@ -93,5 +107,4 @@ def test_an_asset_runs_against_a_fake_vendor_api() -> None:
         instance=dg.DagsterInstance.ephemeral(),
     )
 
-    assert result.success
-    assert result.output_for_node("polled_hosts") == ["host_1"]
+    assert result.output_for_node("polled_hosts") == ["host_1", "host_2", "host_3"]

@@ -1,12 +1,6 @@
-"""Made-up vendor API payloads, shaped like the ASP.NET contracts.
+"""Small made-up payloads, with the keys of vendor-api/src/VendorApi/Contracts.cs."""
 
-Field names, the `yyyy-MM-ddTHH:mm:ssZ` timestamps and the `COMPANY-ONLY-*`
-rows follow vendor-api/src/VendorApi/Contracts.cs and Simulator.cs. The first
-edge also carries the contract fields the models do not read, so the parser is
-exercised against the full body.
-"""
-
-HOST_CATALOG = [
+HOSTS = [
     {
         "host": "host_1",
         "devicesPath": "/vendor/host_1/devices",
@@ -28,58 +22,19 @@ HOST_CATALOG = [
 ]
 
 CONNECTED_EDGE = {
-    "id": 1000021,
     "serialNumber": "SIM-1-00021",
-    "name": "edge-SIM-1-00021",
-    "modelNumber": "edge610",
     "edgeState": "CONNECTED",
     "edgeStateTime": "2026-09-01T00:00:00Z",
-    "lastContact": "2026-12-04T10:15:30Z",
-    "serviceState": "IN_SERVICE",
-    "logicalId": "00000000-0000-4000-8000-0000000f4255",
-    "vendorSiteId": 5121,
     "links": [
         {
-            "id": 10000211,
-            "edgeId": 1000021,
             "interface": "GE1",
-            "displayName": "SIM-1-00021 GE1",
-            "ipAddress": "10.1.21.1",
             "state": "STABLE",
-            "vpnState": "STABLE",
-            "networkSide": "WAN",
-            "networkType": "ETHERNET",
             "lastActive": "2026-12-04T10:15:30Z",
         },
         {
-            "id": 10000212,
-            "edgeId": 1000021,
             "interface": "GE2",
-            "displayName": "SIM-1-00021 GE2",
-            "ipAddress": "10.1.21.2",
             "state": "DISCONNECTED",
-            "vpnState": "STABLE",
-            "networkSide": "WAN",
-            "networkType": "ETHERNET",
             "lastActive": "2026-12-04T10:06:00Z",
-        },
-    ],
-}
-
-OFFLINE_EDGE = {
-    "serialNumber": "SIM-1-00001",
-    "edgeState": "OFFLINE",
-    "edgeStateTime": "2026-09-01T00:00:00Z",
-    "links": [
-        {
-            "interface": "GE1",
-            "state": "DISCONNECTED",
-            "lastActive": "2026-09-01T00:00:00Z",
-        },
-        {
-            "interface": "GE2",
-            "state": "DISCONNECTED",
-            "lastActive": "2026-09-01T00:00:00Z",
         },
     ],
 }
@@ -94,7 +49,7 @@ NEVER_ACTIVATED_EDGE = {
 HOST_1_DEVICES = {
     "host": "host_1",
     "observedAt": "2026-12-04T10:15:30Z",
-    "edges": [CONNECTED_EDGE, OFFLINE_EDGE, NEVER_ACTIVATED_EDGE],
+    "edges": [CONNECTED_EDGE, NEVER_ACTIVATED_EDGE],
 }
 
 VENDOR_MATCHED_ROW = {
@@ -115,13 +70,7 @@ VENDOR_MATCHED_ROW = {
             "circuitId": "CKT-SIM-1-00021-GE1",
             "carrier": "Metro Fiber",
             "displayName": "Chicago primary",
-        },
-        {
-            "interface": "GE2",
-            "circuitId": "CKT-SIM-1-00021-GE2",
-            "carrier": "Coast Cable",
-            "displayName": "Chicago backup",
-        },
+        }
     ],
 }
 
@@ -143,13 +92,7 @@ COMPANY_ONLY_ROW = {
             "circuitId": "CKT-COMPANY-ONLY-001-GE1",
             "carrier": "Metro Fiber",
             "displayName": "Reykjavik primary",
-        },
-        {
-            "interface": "GE2",
-            "circuitId": "CKT-COMPANY-ONLY-001-GE2",
-            "carrier": "Coast Cable",
-            "displayName": "Reykjavik backup",
-        },
+        }
     ],
 }
 

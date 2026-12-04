@@ -13,7 +13,7 @@ import dagster as dg
 from sdwan_orchestration.settings import SETTINGS
 
 from .client import HTTP_TIMEOUT_SECONDS, VendorApiClient
-from .models import CompanyInventory, EdgeSnapshot, VendorHost
+from .schemas import CompanyInventoryResponse, VendorDevicesResponse, VendorHost
 
 
 class VendorApiResource(dg.ConfigurableResource):
@@ -26,13 +26,13 @@ class VendorApiResource(dg.ConfigurableResource):
     base_url: str = SETTINGS.vendor_api_base
     timeout_seconds: float = HTTP_TIMEOUT_SECONDS
 
-    def list_hosts(self) -> tuple[VendorHost, ...]:
+    def list_hosts(self) -> list[VendorHost]:
         return self._client().list_hosts()
 
-    def fetch_host_devices(self, host: str) -> EdgeSnapshot:
+    def fetch_host_devices(self, host: str) -> VendorDevicesResponse:
         return self._client().fetch_host_devices(host)
 
-    def fetch_company_inventory(self) -> CompanyInventory:
+    def fetch_company_inventory(self) -> CompanyInventoryResponse:
         return self._client().fetch_company_inventory()
 
     def _client(self) -> VendorApiClient:

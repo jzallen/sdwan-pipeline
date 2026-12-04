@@ -1,40 +1,44 @@
 """Client for the vendor and company API.
 
 `VendorApiResource` is what Dagster assets use; `VendorApiClient` is the same
-client without Dagster, for use in a plain test or script.
+client without Dagster, for use in a plain test or script. Both answer with the
+decoded JSON described in `schemas`.
 """
 
 from .client import HTTP_TIMEOUT_SECONDS, VendorApiClient
 from .errors import (
+    VendorApiCallFailed,
     VendorApiError,
     VendorApiResponseError,
     VendorApiStatusError,
     VendorApiTimeout,
     VendorApiUnreachable,
 )
-from .models import (
+from .resource import VendorApiResource
+from .schemas import (
     CompanyDevice,
-    CompanyInventory,
+    CompanyInventoryResponse,
     CompanyLink,
     Edge,
-    EdgeLink,
-    EdgeSnapshot,
     EdgeState,
+    Link,
     LinkState,
+    VendorDevicesResponse,
     VendorHost,
 )
-from .resource import VendorApiResource
+from .timestamps import VENDOR_TIME_FORMAT, parse_vendor_time
 
 __all__ = [
     "CompanyDevice",
-    "CompanyInventory",
+    "CompanyInventoryResponse",
     "CompanyLink",
     "Edge",
-    "EdgeLink",
-    "EdgeSnapshot",
     "EdgeState",
     "HTTP_TIMEOUT_SECONDS",
+    "Link",
     "LinkState",
+    "VENDOR_TIME_FORMAT",
+    "VendorApiCallFailed",
     "VendorApiClient",
     "VendorApiError",
     "VendorApiResource",
@@ -42,5 +46,7 @@ __all__ = [
     "VendorApiStatusError",
     "VendorApiTimeout",
     "VendorApiUnreachable",
+    "VendorDevicesResponse",
     "VendorHost",
+    "parse_vendor_time",
 ]

@@ -1,8 +1,7 @@
 """Test doubles for the vendor API: a transport stand-in and canned responses.
 
 The responses are real `requests.Response` objects, so `.json()`, `.text` and
-the status handling under test run the library's own code instead of a
-hand-written echo of it.
+the status handling under test run the library's own code.
 """
 
 from __future__ import annotations
@@ -15,8 +14,8 @@ import requests
 
 
 @dataclass(frozen=True)
-class Call:
-    """One recorded call, so a test can assert URL and timeout."""
+class Request:
+    """One recorded call, compared as a whole in tests."""
 
     url: str
     timeout: Optional[float]
@@ -32,21 +31,19 @@ class FakeTransport:
     ) -> None:
         self._response = response
         self._error = error
-        self.calls: list[Call] = []
+        self.requests: list[Request] = []
 
     def __call__(self, url: str, timeout: Optional[float] = None) -> requests.Response:
-        self.calls.append(Call(url=url, timeout=timeout))
+        self.requests.append(Request(url=url, timeout=timeout))
         if self._error is not None:
             raise self._error
         return self._response
 
     @property
-    def requested_url(self) -> str:
-        return self.calls[-1].url
-
-    @property
-    def requested_timeout(self) -> Optional[float]:
-        return self.calls[-1].timeout
+    def request(self) -> Request:
+        """The only call the client made."""
+        assert len(self.requests) == 1, f"expected one call, recorded {self.requests}"
+        return self.requests[0]
 
 
 def json_response(payload: Any, status_code: int = 200) -> requests.Response:
