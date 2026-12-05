@@ -5,7 +5,7 @@ from __future__ import annotations
 from sdwan_orchestration.inventory.index import build_inventory_index
 
 
-def test_build_inventory_index__row_with_two_links__keys_its_entry_by_serial() -> (
+def test_build_inventory_index__row_with_two_links__keys_the_unchanged_row_by_serial() -> (
     None
 ):
     index = build_inventory_index(
@@ -45,27 +45,31 @@ def test_build_inventory_index__row_with_two_links__keys_its_entry_by_serial() -
 
     assert index == {
         "SIM-1-00021": {
-            "company": {
-                "companyId": "C-CONTOSO",
-                "companyName": "Contoso Logistics",
-                "siteId": "SITE-1021",
-                "siteName": "Dallas site 1021",
-                "city": "Dallas",
-                "region": "Texas",
-                "utcOffsetHours": -5,
-                "managementStatus": "Managed",
-                "serviceTier": "Silver",
-            },
-            "circuits": {
-                "GE1": {
+            "serialNumber": "SIM-1-00021",
+            "edgeId": 1000021,
+            "companyId": "C-CONTOSO",
+            "companyName": "Contoso Logistics",
+            "siteId": "SITE-1021",
+            "siteName": "Dallas site 1021",
+            "city": "Dallas",
+            "region": "Texas",
+            "utcOffsetHours": -5,
+            "managementStatus": "Managed",
+            "serviceTier": "Silver",
+            "links": [
+                {
+                    "interface": "GE1",
                     "circuitId": "CKT-SIM-1-00021-GE1",
                     "carrier": "Metro Fiber",
+                    "displayName": "Dallas primary",
                 },
-                "GE2": {
+                {
+                    "interface": "GE2",
                     "circuitId": "CKT-SIM-1-00021-GE2",
                     "carrier": "Coast Cable",
+                    "displayName": "Dallas backup",
                 },
-            },
+            ],
         }
     }
 
@@ -95,18 +99,18 @@ def test_build_inventory_index__company_only_row__indexes_it_like_any_other() ->
 
     assert index == {
         "COMPANY-ONLY-001": {
-            "company": {
-                "companyId": "C-FABRIKAM",
-                "companyName": "Fabrikam Retail",
-                "siteId": "SITE-9007",
-                "siteName": "Lisbon site 9007",
-                "city": "Lisbon",
-                "region": "Lisboa",
-                "utcOffsetHours": 0,
-                "managementStatus": "Pending install",
-                "serviceTier": "Bronze",
-            },
-            "circuits": {},
+            "serialNumber": "COMPANY-ONLY-001",
+            "edgeId": 0,
+            "companyId": "C-FABRIKAM",
+            "companyName": "Fabrikam Retail",
+            "siteId": "SITE-9007",
+            "siteName": "Lisbon site 9007",
+            "city": "Lisbon",
+            "region": "Lisboa",
+            "utcOffsetHours": 0,
+            "managementStatus": "Pending install",
+            "serviceTier": "Bronze",
+            "links": [],
         }
     }
 
@@ -150,18 +154,18 @@ def test_build_inventory_index__repeated_serial_number__keeps_the_last_row() -> 
 
     assert index == {
         "SIM-1-00021": {
-            "company": {
-                "companyId": "C-NEW",
-                "companyName": "New owner",
-                "siteId": "SITE-2",
-                "siteName": "New site",
-                "city": "Dallas",
-                "region": "Texas",
-                "utcOffsetHours": -5,
-                "managementStatus": "Managed",
-                "serviceTier": "Gold",
-            },
-            "circuits": {},
+            "serialNumber": "SIM-1-00021",
+            "edgeId": 1000021,
+            "companyId": "C-NEW",
+            "companyName": "New owner",
+            "siteId": "SITE-2",
+            "siteName": "New site",
+            "city": "Dallas",
+            "region": "Texas",
+            "utcOffsetHours": -5,
+            "managementStatus": "Managed",
+            "serviceTier": "Gold",
+            "links": [],
         }
     }
 

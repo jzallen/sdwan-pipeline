@@ -152,20 +152,25 @@ def test_company_inventory__materialized__stores_the_index_of_the_inventory() ->
 
     assert result.output_for_node("company_inventory") == {
         "SIM-1-00021": {
-            "company": {
-                "companyId": "C-CONTOSO",
-                "companyName": "Contoso Logistics",
-                "siteId": "SITE-1021",
-                "siteName": "Dallas site 1021",
-                "city": "Dallas",
-                "region": "Texas",
-                "utcOffsetHours": -5,
-                "managementStatus": "Managed",
-                "serviceTier": "Silver",
-            },
-            "circuits": {
-                "GE1": {"circuitId": "CKT-SIM-1-00021-GE1", "carrier": "Metro Fiber"}
-            },
+            "serialNumber": "SIM-1-00021",
+            "edgeId": 1000021,
+            "companyId": "C-CONTOSO",
+            "companyName": "Contoso Logistics",
+            "siteId": "SITE-1021",
+            "siteName": "Dallas site 1021",
+            "city": "Dallas",
+            "region": "Texas",
+            "utcOffsetHours": -5,
+            "managementStatus": "Managed",
+            "serviceTier": "Silver",
+            "links": [
+                {
+                    "interface": "GE1",
+                    "circuitId": "CKT-SIM-1-00021-GE1",
+                    "carrier": "Metro Fiber",
+                    "displayName": "Dallas primary",
+                }
+            ],
         }
     }
 

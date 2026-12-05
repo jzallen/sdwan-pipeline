@@ -1,8 +1,9 @@
 """The company inventory as a Dagster asset, with its check and its schedule.
 
-The asset calls `GET /company/inventory` once and stores the index built from
-that answer through the default IO manager, so every later asset reads the
-stored index and nothing else calls the inventory route again.
+The asset is a cache. It calls `GET /company/inventory`, which is expensive and
+rarely changes, and stores the answer's rows unchanged, keyed by serial
+number, through the default IO manager. Every later asset reads the stored
+rows, and nothing else calls the inventory route again.
 
 The check beside it answers one question: does a vendor host report every
 serial number the inventory lists? It asks each host for its devices, and it
@@ -47,13 +48,14 @@ _MOST_HOSTS_AT_ONCE = 16
 
 @dg.asset(
     description=(
-        "Every company inventory row, indexed by device serial number, so a "
-        "poller enriches a device without calling the inventory route."
+        "Every company inventory row, as the API returns it, keyed by device "
+        "serial number, so a poller finds a device's row without calling the "
+        "inventory route."
     ),
     automation_condition=dg.AutomationCondition.on_missing(),
 )
 def company_inventory(context, vendor_api: VendorApiResource) -> dict:
-    """Fetch the inventory once and store it as an index by serial number."""
+    """Fetch the inventory once and store its rows keyed by serial number."""
     index: InventoryIndex = build_inventory_index(
         vendor_api.fetch_company_inventory()
     )
