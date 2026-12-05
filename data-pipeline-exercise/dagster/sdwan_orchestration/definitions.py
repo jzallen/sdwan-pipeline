@@ -1,6 +1,9 @@
 import dagster as dg
 
 from sdwan_orchestration.settings import SETTINGS
+
+# Import the module, not its `defs`: Dagster refuses a module with two
+# `Definitions` at module scope.
 from sdwan_orchestration.vendor_api import definitions as vendor_api_definitions
 
 
@@ -15,8 +18,6 @@ def pipeline_scaffold(context) -> dict:
     }
 
 
-# Dagster refuses a module with two `Definitions` at module scope, so this
-# names the module and reads its `defs` here.
 defs = dg.Definitions.merge(
     vendor_api_definitions.defs,
     dg.Definitions(assets=[pipeline_scaffold]),
