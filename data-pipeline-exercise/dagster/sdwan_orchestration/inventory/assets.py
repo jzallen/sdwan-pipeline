@@ -35,9 +35,16 @@ from concurrent.futures import ThreadPoolExecutor
 import dagster as dg
 
 from sdwan_orchestration.vendor_api.resource import VendorApiResource
-from sdwan_orchestration.vendor_api.schemas import VendorDevicesResponse
+from sdwan_orchestration.vendor_api.schemas import CompanyDevice, VendorDevicesResponse
 
-from .index import InventoryIndex, build_inventory_index
+InventoryIndex = dict[str, CompanyDevice]
+"""Every inventory row, unchanged, keyed by its `serialNumber`.
+
+The rows are kept exactly as the API returns them: picking out the fields a
+published record needs is enrichment's job. Every row is indexed, including a
+`COMPANY-ONLY-*` row no vendor host reports; the check below reports those.
+Should the inventory repeat a serial number, the last row wins.
+"""
 
 DAILY_AT_MIDNIGHT = "0 0 * * *"
 """The inventory changes with company paperwork, not with device telemetry."""
@@ -56,9 +63,10 @@ _MOST_HOSTS_AT_ONCE = 16
 )
 def company_inventory(context, vendor_api: VendorApiResource) -> dict:
     """Fetch the inventory once and store its rows keyed by serial number."""
-    index: InventoryIndex = build_inventory_index(
-        vendor_api.fetch_company_inventory()
-    )
+    index: InventoryIndex = {
+        device["serialNumber"]: device
+        for device in vendor_api.fetch_company_inventory()["devices"]
+    }
     context.add_output_metadata({"entries": len(index)})
     return index
 

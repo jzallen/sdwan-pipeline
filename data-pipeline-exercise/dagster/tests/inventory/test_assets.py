@@ -1,13 +1,13 @@
 """What the inventory asset stores, what its check reports, when it refreshes.
 
-The fake below answers the three vendor API methods from literals, so these
-tests never reach HTTP; `FakeVendorApi` also counts the inventory calls, since
-one materialization must call that route exactly once.
+The `vendor_api` fixture (tests/conftest.py) answers from fixed scenarios, so
+these tests never reach HTTP.
 """
 
 from __future__ import annotations
 
 import threading
+from unittest import mock
 
 import dagster as dg
 import pytest
@@ -17,173 +17,42 @@ from sdwan_orchestration.inventory.assets import (
     company_inventory_daily_schedule,
     inventory_serials_on_vendor_hosts,
 )
-from sdwan_orchestration.inventory.index import build_inventory_index
-from sdwan_orchestration.vendor_api.errors import VendorApiError, VendorApiUnreachable
-from sdwan_orchestration.vendor_api.schemas import (
-    CompanyInventoryResponse,
-    VendorDevicesResponse,
-    VendorHost,
-)
+from sdwan_orchestration.vendor_api.errors import VendorApiUnreachable
 
 _HOSTS_TOGETHER_SECONDS = 10.0
 """How long one host's fetch waits for the others before it gives up."""
 
 
-class FakeVendorApi:
-    """The three vendor API methods, answering from the given literals.
+def test_company_inventory__materialized__calls_the_inventory_route_once(
+    vendor_api,
+) -> None:
+    with mock.patch.object(
+        vendor_api,
+        "fetch_company_inventory",
+        wraps=vendor_api.fetch_company_inventory,
+    ) as fetch_company_inventory:
+        dg.materialize([company_inventory], resources={"vendor_api": vendor_api})
 
-    `answers_by_host` maps a host name to the snapshot that host answers with,
-    or to the `VendorApiError` that host raises instead. Pass `fetch_together`
-    to make every host fetch wait for all the others: the wait only ends if the
-    check fetches them at the same time.
-    """
-
-    def __init__(
-        self,
-        inventory: CompanyInventoryResponse,
-        answers_by_host: dict[str, VendorDevicesResponse | VendorApiError]
-        | None = None,
-        fetch_together: threading.Barrier | None = None,
-    ) -> None:
-        self._inventory = inventory
-        self._answers_by_host = answers_by_host or {}
-        self._fetch_together = fetch_together
-        self.inventory_calls = 0
-        self.fetched_hosts: list[str] = []
-
-    def list_hosts(self) -> list[VendorHost]:
-        return [
-            {
-                "host": host,
-                "devicesPath": f"/vendor/{host}/devices",
-                "deviceCount": _device_count(answer),
-                "delayMinutes": 0,
-            }
-            for host, answer in self._answers_by_host.items()
-        ]
-
-    def fetch_host_devices(self, host: VendorHost) -> VendorDevicesResponse:
-        if self._fetch_together is not None:
-            self._fetch_together.wait()
-        self.fetched_hosts.append(host["host"])
-        answer = self._answers_by_host[host["host"]]
-        if isinstance(answer, VendorApiError):
-            raise answer
-        return answer
-
-    def fetch_company_inventory(self) -> CompanyInventoryResponse:
-        self.inventory_calls += 1
-        return self._inventory
+    fetch_company_inventory.assert_called_once_with()
 
 
-def _device_count(answer: VendorDevicesResponse | VendorApiError) -> int:
-    """What `list_hosts` claims for a host; a failing host claims nothing."""
-    return 0 if isinstance(answer, VendorApiError) else len(answer["edges"])
+def test_company_inventory__materialized__stores_each_row_unchanged_by_serial(
+    vendor_api,
+) -> None:
+    rows = vendor_api.fetch_company_inventory()["devices"]
 
-
-def _inventory_of(*serial_numbers: str) -> CompanyInventoryResponse:
-    """An inventory row per serial number, with one circuit each."""
-    return {
-        "observedAt": "2026-03-04T09:00:00Z",
-        "devices": [
-            {
-                "serialNumber": serial_number,
-                "edgeId": 1000021,
-                "companyId": "C-CONTOSO",
-                "companyName": "Contoso Logistics",
-                "siteId": "SITE-1021",
-                "siteName": "Dallas site 1021",
-                "city": "Dallas",
-                "region": "Texas",
-                "utcOffsetHours": -5,
-                "managementStatus": "Managed",
-                "serviceTier": "Silver",
-                "links": [
-                    {
-                        "interface": "GE1",
-                        "circuitId": f"CKT-{serial_number}-GE1",
-                        "carrier": "Metro Fiber",
-                        "displayName": "Dallas primary",
-                    }
-                ],
-            }
-            for serial_number in serial_numbers
-        ],
-    }
-
-
-def _host_reporting(host: str, *serial_numbers: str) -> VendorDevicesResponse:
-    """One host's snapshot, reporting an edge per serial number."""
-    return {
-        "host": host,
-        "observedAt": "2026-03-04T09:05:00Z",
-        "edges": [
-            {
-                "id": 1000021,
-                "serialNumber": serial_number,
-                "name": "edge",
-                "modelNumber": "edge610",
-                "edgeState": "CONNECTED",
-                "edgeStateTime": "2026-03-04T08:00:00Z",
-                "lastContact": "2026-03-04T09:04:00Z",
-                "serviceState": "IN_SERVICE",
-                "logicalId": f"LOGICAL-{serial_number}",
-                "vendorSiteId": 21,
-                "links": [],
-            }
-            for serial_number in serial_numbers
-        ],
-    }
-
-
-def test_company_inventory__materialized__calls_the_inventory_route_once() -> None:
-    vendor_api = FakeVendorApi(_inventory_of("SIM-1-00021"))
-
-    dg.materialize([company_inventory], resources={"vendor_api": vendor_api})
-
-    assert vendor_api.inventory_calls == 1
-
-
-def test_company_inventory__materialized__stores_the_index_of_the_inventory() -> None:
-    result = dg.materialize(
-        [company_inventory],
-        resources={"vendor_api": FakeVendorApi(_inventory_of("SIM-1-00021"))},
-    )
+    result = dg.materialize([company_inventory], resources={"vendor_api": vendor_api})
 
     assert result.output_for_node("company_inventory") == {
-        "SIM-1-00021": {
-            "serialNumber": "SIM-1-00021",
-            "edgeId": 1000021,
-            "companyId": "C-CONTOSO",
-            "companyName": "Contoso Logistics",
-            "siteId": "SITE-1021",
-            "siteName": "Dallas site 1021",
-            "city": "Dallas",
-            "region": "Texas",
-            "utcOffsetHours": -5,
-            "managementStatus": "Managed",
-            "serviceTier": "Silver",
-            "links": [
-                {
-                    "interface": "GE1",
-                    "circuitId": "CKT-SIM-1-00021-GE1",
-                    "carrier": "Metro Fiber",
-                    "displayName": "Dallas primary",
-                }
-            ],
-        }
+        "SIM-1-00021": rows[0],
+        "COMPANY-ONLY-001": rows[1],
     }
 
 
-def test_company_inventory__materialized__reports_how_many_entries_it_stored() -> None:
-    result = dg.materialize(
-        [company_inventory],
-        resources={
-            "vendor_api": FakeVendorApi(
-                _inventory_of("SIM-1-00021", "COMPANY-ONLY-001")
-            )
-        },
-    )
+def test_company_inventory__materialized__reports_how_many_entries_it_stored(
+    vendor_api,
+) -> None:
+    result = dg.materialize([company_inventory], resources={"vendor_api": vendor_api})
 
     # The IO manager adds a `path` of its own to the same metadata, with the
     # temporary directory of this run in it, so this reads out the one entry
@@ -192,14 +61,9 @@ def test_company_inventory__materialized__reports_how_many_entries_it_stored() -
     assert metadata["entries"] == dg.IntMetadataValue(2)
 
 
-def test_company_inventory__materialized_with_its_check__warns_and_still_succeeds() -> (
-    None
-):
-    vendor_api = FakeVendorApi(
-        _inventory_of("SIM-1-00021", "COMPANY-ONLY-001"),
-        {"host_1": _host_reporting("host_1", "SIM-1-00021")},
-    )
-
+def test_company_inventory__materialized_with_its_check__warns_and_still_succeeds(
+    vendor_api,
+) -> None:
     result = dg.materialize(
         [company_inventory, inventory_serials_on_vendor_hosts],
         resources={"vendor_api": vendor_api},
@@ -218,15 +82,14 @@ def test_company_inventory__defined__refreshes_itself_when_it_is_missing() -> No
     }
 
 
-def test_inventory_serials_on_vendor_hosts__serial_on_no_host__warns_of_it() -> None:
-    vendor_api = FakeVendorApi(
-        _inventory_of("SIM-1-00021", "COMPANY-ONLY-001"),
-        {"host_1": _host_reporting("host_1", "SIM-1-00021")},
-    )
-    index = build_inventory_index(_inventory_of("SIM-1-00021", "COMPANY-ONLY-001"))
+def test_inventory_serials_on_vendor_hosts__serial_on_no_host__warns_of_it(
+    vendor_api,
+) -> None:
+    rows = vendor_api.fetch_company_inventory()["devices"]
 
     result = inventory_serials_on_vendor_hosts(
-        dg.build_asset_check_context(resources={"vendor_api": vendor_api}), index
+        dg.build_asset_check_context(resources={"vendor_api": vendor_api}),
+        {"SIM-1-00021": rows[0], "COMPANY-ONLY-001": rows[1]},
     )
 
     assert result == dg.AssetCheckResult(
@@ -239,38 +102,14 @@ def test_inventory_serials_on_vendor_hosts__serial_on_no_host__warns_of_it() -> 
     )
 
 
-def test_inventory_serials_on_vendor_hosts__host_that_cannot_answer__fails() -> None:
-    vendor_api = FakeVendorApi(
-        _inventory_of("SIM-1-00021", "SIM-2-00022"),
-        {
-            "host_1": _host_reporting("host_1", "SIM-1-00021"),
-            "host_2": VendorApiUnreachable(
-                "http://vendor-api:8080/vendor/host_2/devices",
-                "host 'host_2'",
-                "connection refused",
-            ),
-        },
-    )
-
-    with pytest.raises(VendorApiUnreachable):
-        inventory_serials_on_vendor_hosts(
-            dg.build_asset_check_context(resources={"vendor_api": vendor_api}),
-            build_inventory_index(_inventory_of("SIM-1-00021", "SIM-2-00022")),
-        )
-
-
-def test_inventory_serials_on_vendor_hosts__every_serial_on_a_host__passes() -> None:
-    vendor_api = FakeVendorApi(
-        _inventory_of("SIM-1-00021", "SIM-2-00022"),
-        {
-            "host_1": _host_reporting("host_1", "SIM-1-00021"),
-            "host_2": _host_reporting("host_2", "SIM-2-00022"),
-        },
-    )
-    index = build_inventory_index(_inventory_of("SIM-1-00021", "SIM-2-00022"))
+def test_inventory_serials_on_vendor_hosts__every_serial_on_a_host__passes(
+    vendor_api,
+) -> None:
+    rows = vendor_api.fetch_company_inventory()["devices"]
 
     result = inventory_serials_on_vendor_hosts(
-        dg.build_asset_check_context(resources={"vendor_api": vendor_api}), index
+        dg.build_asset_check_context(resources={"vendor_api": vendor_api}),
+        {"SIM-1-00021": rows[0]},
     )
 
     assert result == dg.AssetCheckResult(
@@ -279,24 +118,41 @@ def test_inventory_serials_on_vendor_hosts__every_serial_on_a_host__passes() -> 
     )
 
 
-def test_inventory_serials_on_vendor_hosts__several_hosts__fetches_them_together() -> (
-    None
-):
-    vendor_api = FakeVendorApi(
-        _inventory_of("SIM-1-00021"),
-        {
-            "host_1": _host_reporting("host_1", "SIM-1-00021"),
-            "host_slow": _host_reporting("host_slow"),
-        },
-        fetch_together=threading.Barrier(2, timeout=_HOSTS_TOGETHER_SECONDS),
-    )
+def test_inventory_serials_on_vendor_hosts__host_that_cannot_answer__fails(
+    vendor_api,
+) -> None:
+    vendor_api.host_names = ["host_1", "host_unreachable"]
+    rows = vendor_api.fetch_company_inventory()["devices"]
 
-    inventory_serials_on_vendor_hosts(
+    with pytest.raises(VendorApiUnreachable):
+        inventory_serials_on_vendor_hosts(
+            dg.build_asset_check_context(resources={"vendor_api": vendor_api}),
+            {"SIM-1-00021": rows[0]},
+        )
+
+
+def test_inventory_serials_on_vendor_hosts__several_hosts__fetches_them_together(
+    vendor_api,
+) -> None:
+    # Each fetch waits at a barrier for the other; the wait only ends, and the
+    # check only finishes, if the check fetches both hosts at the same time.
+    vendor_api.host_names = ["host_1", "host_1"]
+    both_fetching = threading.Barrier(2, timeout=_HOSTS_TOGETHER_SECONDS)
+    fetch_host_devices = vendor_api.fetch_host_devices
+
+    def fetch_once_both_are_fetching(host):
+        both_fetching.wait()
+        return fetch_host_devices(host)
+
+    vendor_api.fetch_host_devices = fetch_once_both_are_fetching
+    rows = vendor_api.fetch_company_inventory()["devices"]
+
+    result = inventory_serials_on_vendor_hosts(
         dg.build_asset_check_context(resources={"vendor_api": vendor_api}),
-        build_inventory_index(_inventory_of("SIM-1-00021")),
+        {"SIM-1-00021": rows[0]},
     )
 
-    assert sorted(vendor_api.fetched_hosts) == ["host_1", "host_slow"]
+    assert result.passed
 
 
 def test_company_inventory_daily_schedule__defined__runs_once_a_day_at_midnight() -> (

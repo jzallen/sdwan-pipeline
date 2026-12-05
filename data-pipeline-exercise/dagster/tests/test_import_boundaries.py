@@ -20,7 +20,6 @@ import pytest
 PLAIN_MODULES = [
     "sdwan_orchestration.vendor_api.schemas",
     "sdwan_orchestration.vendor_api.errors",
-    "sdwan_orchestration.inventory.index",
 ]
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[1]
