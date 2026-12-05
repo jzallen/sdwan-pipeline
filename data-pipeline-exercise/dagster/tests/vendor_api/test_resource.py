@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 import requests
 
-from sdwan_orchestration.vendor_api import VendorApiResource
+from sdwan_orchestration.vendor_api.resource import VendorApiResource
 
 
 def test_list_hosts__configured_base_url_and_timeout__requests_that_url(
