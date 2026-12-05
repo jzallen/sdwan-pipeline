@@ -49,14 +49,16 @@ def test_company_inventory__materialized__stores_each_row_unchanged_by_serial(
     }
 
 
-def test_company_inventory__materialized__reports_how_many_entries_it_stored(
+def test_company_inventory__materialized__shows_its_row_count_in_the_ui_as_entries(
     vendor_api,
 ) -> None:
+    # The asset adds `entries` to its materialization itself, so the Dagster UI
+    # shows how many rows each refresh stored (about 1,300 against the real
+    # API) without opening the stored file. The IO manager adds a `path` of its
+    # own to the same metadata, holding this run's temporary directory, so the
+    # test reads only the `entries` key rather than the whole metadata.
     result = dg.materialize([company_inventory], resources={"vendor_api": vendor_api})
 
-    # The IO manager adds a `path` of its own to the same metadata, with the
-    # temporary directory of this run in it, so this reads out the one entry
-    # the asset itself writes.
     metadata = result.asset_materializations_for_node("company_inventory")[0].metadata
     assert metadata["entries"] == dg.IntMetadataValue(2)
 
