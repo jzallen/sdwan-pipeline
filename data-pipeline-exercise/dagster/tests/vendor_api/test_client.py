@@ -14,9 +14,9 @@ from unittest.mock import Mock
 import pytest
 import requests
 
-from sdwan_orchestration.vendor_api import (
+from sdwan_orchestration.vendor_api.client import VendorApiClient
+from sdwan_orchestration.vendor_api.errors import (
     VendorApiCallFailed,
-    VendorApiClient,
     VendorApiError,
     VendorApiResponseError,
     VendorApiStatusError,

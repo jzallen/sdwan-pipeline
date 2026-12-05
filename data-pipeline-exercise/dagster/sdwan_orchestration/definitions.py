@@ -1,7 +1,7 @@
 import dagster as dg
 
 from sdwan_orchestration.settings import SETTINGS
-from sdwan_orchestration.vendor_api import VendorApiResource
+from sdwan_orchestration.vendor_api import definitions as vendor_api_definitions
 
 
 @dg.asset(description="Confirms the code location loaded. The exercise replaces this asset.")
@@ -15,7 +15,9 @@ def pipeline_scaffold(context) -> dict:
     }
 
 
-defs = dg.Definitions(
-    assets=[pipeline_scaffold],
-    resources={"vendor_api": VendorApiResource()},
+# Dagster refuses a module with two `Definitions` at module scope, so this
+# names the module and reads its `defs` here.
+defs = dg.Definitions.merge(
+    vendor_api_definitions.defs,
+    dg.Definitions(assets=[pipeline_scaffold]),
 )

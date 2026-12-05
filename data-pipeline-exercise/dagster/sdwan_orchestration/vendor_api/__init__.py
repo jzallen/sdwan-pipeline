@@ -1,56 +1,10 @@
-"""Client for the vendor and company API.
+"""The vendor and company API: its client, its Dagster resource, its shapes.
 
-`VendorApiResource` is what Dagster assets use; `VendorApiClient` is the same
-client without Dagster, for use in a plain test or script. Both answer with the
-decoded JSON described in `schemas`.
+Import from the submodule you need, so a plain caller stays plain:
+`vendor_api.resource` for `VendorApiResource`, which Dagster assets use;
+`vendor_api.client` for `VendorApiClient`, the same client without Dagster, for
+a plain test or script; `vendor_api.schemas` for the decoded JSON both answer
+with, and `vendor_api.errors` for the failures a caller catches. This package
+re-exports nothing, so importing `schemas` or `errors` brings in neither
+Dagster nor `requests`.
 """
-
-from .client import (
-    HTTP_TIMEOUT_SECONDS,
-    ApiResponse,
-    Transport,
-    VendorApiClient,
-)
-from .errors import (
-    VendorApiCallFailed,
-    VendorApiError,
-    VendorApiResponseError,
-    VendorApiStatusError,
-    VendorApiTimeout,
-    VendorApiUnreachable,
-)
-from .resource import VendorApiResource
-from .schemas import (
-    CompanyDevice,
-    CompanyInventoryResponse,
-    CompanyLink,
-    Edge,
-    EdgeState,
-    Link,
-    LinkState,
-    VendorDevicesResponse,
-    VendorHost,
-)
-
-__all__ = [
-    "ApiResponse",
-    "CompanyDevice",
-    "CompanyInventoryResponse",
-    "CompanyLink",
-    "Edge",
-    "EdgeState",
-    "HTTP_TIMEOUT_SECONDS",
-    "Link",
-    "LinkState",
-    "Transport",
-    "VendorApiCallFailed",
-    "VendorApiClient",
-    "VendorApiError",
-    "VendorApiResource",
-    "VendorApiResponseError",
-    "VendorApiStatusError",
-    "VendorApiTimeout",
-    "VendorApiUnreachable",
-    "VendorDevicesResponse",
-    "VendorHost",
-]
