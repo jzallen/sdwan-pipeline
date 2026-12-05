@@ -1,7 +1,9 @@
 """What the inventory asset stores, what its check reports, when it refreshes.
 
-The `vendor_api` fixture (tests/conftest.py) answers from fixed scenarios, so
-these tests never reach HTTP.
+The `vendor_api` fixture (tests/conftest.py) never reaches HTTP and succeeds by
+default. A test that needs a bad outcome sets it up in the test itself: it adds
+a `COMPANY-ONLY-*` row to the stub inventory, or makes the check meet the host
+the mock can't reach.
 """
 
 from __future__ import annotations
@@ -23,6 +25,31 @@ _HOSTS_TOGETHER_SECONDS = 10.0
 """How long one host's fetch waits for the others before it gives up."""
 
 
+_COMPANY_ONLY_ROW = {
+    "serialNumber": "COMPANY-ONLY-001",
+    "edgeId": 0,
+    "companyId": "C-FABRIKAM",
+    "companyName": "Fabrikam Retail",
+    "siteId": "SITE-9007",
+    "siteName": "Lisbon site 9007",
+    "city": "Lisbon",
+    "region": "Lisboa",
+    "utcOffsetHours": 0,
+    "managementStatus": "Pending install",
+    "serviceTier": "Bronze",
+    "links": [],
+}
+"""An inventory row no vendor host reports, as the real inventory has five of."""
+
+_UNREACHABLE_HOST = {
+    "host": "host_unreachable",
+    "devicesPath": "/vendor/host_unreachable/devices",
+    "deviceCount": 1,
+    "delayMinutes": 0,
+}
+"""A host whose `fetch_host_devices` the mock answers with `VendorApiUnreachable`."""
+
+
 def test_company_inventory__materialized__calls_the_inventory_route_once(
     vendor_api,
 ) -> None:
@@ -39,14 +66,11 @@ def test_company_inventory__materialized__calls_the_inventory_route_once(
 def test_company_inventory__materialized__stores_each_row_unchanged_by_serial(
     vendor_api,
 ) -> None:
-    rows = vendor_api.fetch_company_inventory()["devices"]
+    [row] = vendor_api.company_inventory_response["devices"]
 
     result = dg.materialize([company_inventory], resources={"vendor_api": vendor_api})
 
-    assert result.output_for_node("company_inventory") == {
-        "SIM-1-00021": rows[0],
-        "COMPANY-ONLY-001": rows[1],
-    }
+    assert result.output_for_node("company_inventory") == {"SIM-1-00021": row}
 
 
 def test_company_inventory__materialized__shows_its_row_count_in_the_ui_as_entries(
@@ -60,10 +84,10 @@ def test_company_inventory__materialized__shows_its_row_count_in_the_ui_as_entri
     result = dg.materialize([company_inventory], resources={"vendor_api": vendor_api})
 
     metadata = result.asset_materializations_for_node("company_inventory")[0].metadata
-    assert metadata["entries"] == dg.IntMetadataValue(2)
+    assert metadata["entries"] == dg.IntMetadataValue(1)
 
 
-def test_company_inventory__materialized_with_its_check__warns_and_still_succeeds(
+def test_company_inventory__materialized_with_its_check__check_passes(
     vendor_api,
 ) -> None:
     result = dg.materialize(
@@ -71,11 +95,25 @@ def test_company_inventory__materialized_with_its_check__warns_and_still_succeed
         resources={"vendor_api": vendor_api},
     )
 
+    [evaluation] = result.get_asset_check_evaluations()
     assert result.success
-    assert [
-        (evaluation.passed, evaluation.severity)
-        for evaluation in result.get_asset_check_evaluations()
-    ] == [(False, dg.AssetCheckSeverity.WARN)]
+    assert evaluation.passed is True
+
+
+def test_company_inventory__company_only_row__check_fails_as_a_warning_and_the_run_succeeds(
+    vendor_api,
+) -> None:
+    vendor_api.company_inventory_response["devices"].append(_COMPANY_ONLY_ROW)
+
+    result = dg.materialize(
+        [company_inventory, inventory_serials_on_vendor_hosts],
+        resources={"vendor_api": vendor_api},
+    )
+
+    [evaluation] = result.get_asset_check_evaluations()
+    assert result.success
+    assert evaluation.passed is False
+    assert evaluation.severity == dg.AssetCheckSeverity.WARN
 
 
 def test_company_inventory__defined__refreshes_itself_when_it_is_missing() -> None:
@@ -84,14 +122,30 @@ def test_company_inventory__defined__refreshes_itself_when_it_is_missing() -> No
     }
 
 
-def test_inventory_serials_on_vendor_hosts__serial_on_no_host__warns_of_it(
+def test_inventory_serials_on_vendor_hosts__every_serial_on_a_host__passes(
     vendor_api,
 ) -> None:
-    rows = vendor_api.fetch_company_inventory()["devices"]
+    [row] = vendor_api.company_inventory_response["devices"]
 
     result = inventory_serials_on_vendor_hosts(
         dg.build_asset_check_context(resources={"vendor_api": vendor_api}),
-        {"SIM-1-00021": rows[0], "COMPANY-ONLY-001": rows[1]},
+        {"SIM-1-00021": row},
+    )
+
+    assert result == dg.AssetCheckResult(
+        passed=True,
+        metadata={"unmatched_serials": [], "unmatched_count": 0},
+    )
+
+
+def test_inventory_serials_on_vendor_hosts__serial_on_no_host__warns_of_it(
+    vendor_api,
+) -> None:
+    [row] = vendor_api.company_inventory_response["devices"]
+
+    result = inventory_serials_on_vendor_hosts(
+        dg.build_asset_check_context(resources={"vendor_api": vendor_api}),
+        {"SIM-1-00021": row, "COMPANY-ONLY-001": _COMPANY_ONLY_ROW},
     )
 
     assert result == dg.AssetCheckResult(
@@ -104,32 +158,16 @@ def test_inventory_serials_on_vendor_hosts__serial_on_no_host__warns_of_it(
     )
 
 
-def test_inventory_serials_on_vendor_hosts__every_serial_on_a_host__passes(
-    vendor_api,
-) -> None:
-    rows = vendor_api.fetch_company_inventory()["devices"]
-
-    result = inventory_serials_on_vendor_hosts(
-        dg.build_asset_check_context(resources={"vendor_api": vendor_api}),
-        {"SIM-1-00021": rows[0]},
-    )
-
-    assert result == dg.AssetCheckResult(
-        passed=True,
-        metadata={"unmatched_serials": [], "unmatched_count": 0},
-    )
-
-
 def test_inventory_serials_on_vendor_hosts__host_that_cannot_answer__fails(
     vendor_api,
 ) -> None:
-    vendor_api.host_names = ["host_1", "host_unreachable"]
-    rows = vendor_api.fetch_company_inventory()["devices"]
+    vendor_api.hosts_response.append(_UNREACHABLE_HOST)
+    [row] = vendor_api.company_inventory_response["devices"]
 
     with pytest.raises(VendorApiUnreachable):
         inventory_serials_on_vendor_hosts(
             dg.build_asset_check_context(resources={"vendor_api": vendor_api}),
-            {"SIM-1-00021": rows[0]},
+            {"SIM-1-00021": row},
         )
 
 
@@ -138,7 +176,7 @@ def test_inventory_serials_on_vendor_hosts__several_hosts__fetches_them_together
 ) -> None:
     # Each fetch waits at a barrier for the other; the wait only ends, and the
     # check only finishes, if the check fetches both hosts at the same time.
-    vendor_api.host_names = ["host_1", "host_1"]
+    vendor_api.hosts_response.append(vendor_api.hosts_response[0])
     both_fetching = threading.Barrier(2, timeout=_HOSTS_TOGETHER_SECONDS)
     fetch_host_devices = vendor_api.fetch_host_devices
 
@@ -147,11 +185,11 @@ def test_inventory_serials_on_vendor_hosts__several_hosts__fetches_them_together
         return fetch_host_devices(host)
 
     vendor_api.fetch_host_devices = fetch_once_both_are_fetching
-    rows = vendor_api.fetch_company_inventory()["devices"]
+    [row] = vendor_api.company_inventory_response["devices"]
 
     result = inventory_serials_on_vendor_hosts(
         dg.build_asset_check_context(resources={"vendor_api": vendor_api}),
-        {"SIM-1-00021": rows[0]},
+        {"SIM-1-00021": row},
     )
 
     assert result.passed
