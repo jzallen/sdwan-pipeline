@@ -43,9 +43,3 @@ def test_publish__configured_bootstrap_and_topic__publishes_through_a_publisher_
         ),
         call.with_kafka_producer().publish([RECORD]),
     ]
-
-
-def test_publish__an_empty_batch__builds_no_publisher(publisher_class: Mock) -> None:
-    NetworkEventsPublisherResource(bootstrap_servers="kafka.test:9093").publish([])
-
-    assert publisher_class.mock_calls == []

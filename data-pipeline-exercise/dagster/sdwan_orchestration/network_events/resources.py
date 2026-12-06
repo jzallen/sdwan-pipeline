@@ -16,8 +16,6 @@ class NetworkEventsPublisherResource(dg.ConfigurableResource):
     topic: str = SETTINGS.network_events_topic
 
     def publish(self, records: list[NetworkEventRecord]) -> None:
-        if not records:
-            return
         self._publisher().publish(records)
 
     def _publisher(self) -> NetworkEventsPublisher:
