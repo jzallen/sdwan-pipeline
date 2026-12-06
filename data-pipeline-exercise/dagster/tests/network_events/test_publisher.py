@@ -1,16 +1,3 @@
-"""What `NetworkEventsPublisher` promises the topic and its callers.
-
-`FakeProducer` stands in for a confluent-kafka `Producer` and keeps the two
-things a test asks about: the produce calls it received, in order, and the
-flushes. It reports deliveries the way the real producer does -- during the
-flush, through the `on_delivery` callback -- so a failed delivery and a flush
-that times out are both reachable from a test without a broker.
-
-A record travels as JSON, so each test decodes the produced value and compares
-it to the record it published: the published value is the record, not a
-reshaping of it.
-"""
-
 from __future__ import annotations
 
 import json
@@ -30,15 +17,10 @@ TOPIC = "network-events"
 
 
 class FakeProducer:
-    """The `produce` and `flush` of a confluent-kafka `Producer`.
+    """Reports deliveries during `flush`, as the real producer does.
 
-    `failing_keys` are the record keys the broker refuses, each reported with
-    a Kafka error. `undelivered` is how many of the produced messages are
-    still queued when `flush` returns: those get no delivery report at all,
-    as the real producer gives none for a message it never sent, and `flush`
-    answers with their count. `full_queue_after` is how many messages the
-    local queue takes before `produce` raises `BufferError`, as the real
-    producer does when its queue is full.
+    `undelivered` messages are left queued with no report, as on a flush
+    timeout; `full_queue_after` makes `produce` raise `BufferError`.
     """
 
     def __init__(
@@ -76,8 +58,6 @@ class FakeProducer:
 
 
 def _record(serial_number: str) -> NetworkEventRecord:
-    """A contract-shaped record for one healthy, matched edge, so a test that
-    is about keys, flushes or failures varies only the serial number."""
     return {
         "schemaVersion": 1,
         "serialNumber": serial_number,

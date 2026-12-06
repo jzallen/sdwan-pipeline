@@ -7,11 +7,8 @@ the other tests, so the probe runs in a fresh interpreter, where `sys.modules`
 shows exactly what the import itself loaded. A later issue that adds a plain
 module adds it to `PLAIN_MODULES`.
 
-`network_events.publisher` is checked on its own, because it is plain Python
-that does import `confluent_kafka`: the broker's client is what it publishes
-through. What it must still not pull in is Dagster, so a script or a unit test
-publishes a batch without a code location, and `requests`, which belongs to the
-vendor API side of the pipeline.
+`network_events.publisher` needs `confluent_kafka`, so it is checked on its own,
+for Dagster and `requests` only.
 """
 
 from __future__ import annotations
@@ -48,7 +45,6 @@ print(json.dumps([
 
 
 def _modules_loaded_by(module: str, watched: tuple[str, ...]) -> list[str]:
-    """Which of `watched` a fresh interpreter loads when it imports `module`."""
     probe = subprocess.run(
         [sys.executable, "-c", _PROBE.format(module=module, watched=watched)],
         cwd=_PACKAGE_ROOT,

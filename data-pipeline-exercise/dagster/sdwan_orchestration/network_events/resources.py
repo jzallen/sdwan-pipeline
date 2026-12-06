@@ -1,14 +1,5 @@
-"""The `network-events` topic as a Dagster resource.
-
-Builds the publisher from configuration, so an asset hands over its records
-without knowing a bootstrap server, a topic or `confluent_kafka`.
-
-Each call with records builds its own producer, publishes the batch and flushes
-it before returning, so no record is left buffered in a producer nobody holds
-any more. An empty batch builds no producer and opens no connection.
-A test or a job swaps in a fake by registering another object with a `publish`
-method under `network_events_publisher`.
-"""
+"""A new producer per batch is safe because `publish` flushes the batch
+before returning, so nothing is left buffered in a dropped producer."""
 
 from __future__ import annotations
 
@@ -21,12 +12,6 @@ from .schemas import NetworkEventRecord
 
 
 class NetworkEventsPublisherResource(dg.ConfigurableResource):
-    """Configurable handle on the `network-events` topic.
-
-    `bootstrap_servers` defaults to SETTINGS.kafka_bootstrap (KAFKA_BOOTSTRAP)
-    and `topic` to SETTINGS.network_events_topic (NETWORK_EVENTS_TOPIC).
-    """
-
     bootstrap_servers: str = SETTINGS.kafka_bootstrap
     topic: str = SETTINGS.network_events_topic
 

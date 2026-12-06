@@ -1,10 +1,3 @@
-"""What the Dagster resource hands the producer it builds.
-
-`confluent_kafka.Producer` is replaced with a recording fake, so a test sees
-the settings the resource built its producer with and the topic it produced
-to, without a broker.
-"""
-
 from __future__ import annotations
 
 import confluent_kafka
@@ -15,8 +8,6 @@ from sdwan_orchestration.network_events.schemas import NetworkEventRecord
 
 
 class RecordingProducer:
-    """A confluent-kafka `Producer` that acknowledges every message."""
-
     def __init__(self, config: dict[str, object]) -> None:
         self.config = config
         self.produced: list[tuple[str, str]] = []
