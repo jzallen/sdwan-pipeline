@@ -36,6 +36,7 @@ def _record(serial_number: str) -> NetworkEventRecord:
 def test_publish__a_batch_of_records__produces_each_record_once_keyed_by_serial_number() -> (
     None
 ):
+    # Fully enriched: a vendor device listed in the company inventory.
     matched_record: NetworkEventRecord = {
         "schemaVersion": 1,
         "serialNumber": "SIM-1-00021",
@@ -68,6 +69,7 @@ def test_publish__a_batch_of_records__produces_each_record_once_keyed_by_serial_
         },
         "runId": "11111111-1111-4111-8111-111111111111",
     }
+    # Sparse: a vendor device not in the inventory, so no company or circuits.
     unmatched_record: NetworkEventRecord = {
         "schemaVersion": 1,
         "serialNumber": "SIM-1-00099",
