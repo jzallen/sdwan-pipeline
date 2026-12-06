@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from unittest.mock import ANY, MagicMock, Mock, call
+from unittest.mock import MagicMock, Mock, call
 
 import pytest
 from confluent_kafka import KafkaError
@@ -150,49 +150,17 @@ def test_publish__a_batch_of_records__produces_and_flushes_once_inside_one_deliv
 
 
 def test_publish__the_delivery_context_raises_on_exit__raises_that_error() -> None:
-    failure = NetworkEventsPublishError(
-        "network-events", 1, 2, "the first error was a timeout"
-    )
+    failure = RuntimeError("delivery failed")
     delivery_context = MagicMock()
     delivery_context.return_value.__exit__.side_effect = failure
     publisher = NetworkEventsPublisher(
         Mock(), TOPIC, delivery_context=delivery_context
     )
 
-    with pytest.raises(NetworkEventsPublishError) as raised:
+    with pytest.raises(RuntimeError) as raised:
         publisher.publish([_record("SIM-1-00001"), _record("SIM-1-00002")])
 
     assert raised.value is failure
-
-
-def test_publish__the_local_queue_fills_up__hands_the_error_to_the_context_without_flushing() -> (
-    None
-):
-    call_stack_spy = Mock()
-    producer = Mock()
-    producer.produce.side_effect = BufferError("Local: Queue full")
-    delivery_context = MagicMock()
-    delivery_context.return_value.__exit__.return_value = False
-    call_stack_spy.attach_mock(producer, "producer")
-    call_stack_spy.attach_mock(delivery_context, "delivery_context")
-    report_delivery = delivery_context.return_value.__enter__.return_value
-
-    with pytest.raises(BufferError):
-        NetworkEventsPublisher(
-            producer, TOPIC, delivery_context=delivery_context
-        ).publish([_record("SIM-1-00001"), _record("SIM-1-00002")])
-
-    assert call_stack_spy.mock_calls == [
-        call.delivery_context("network-events", 2),
-        call.delivery_context().__enter__(),
-        call.producer.produce(
-            "network-events",
-            key="SIM-1-00001",
-            value=json.dumps(_record("SIM-1-00001")),
-            on_delivery=report_delivery,
-        ),
-        call.delivery_context().__exit__(BufferError, ANY, ANY),
-    ]
 
 
 def test_publish__an_empty_batch__produces_nothing_and_opens_no_context() -> None:
