@@ -19,7 +19,6 @@ FLUSH_TIMEOUT_SECONDS = 30.0
 
 
 def producer_config(bootstrap_servers: str) -> dict[str, object]:
-    """ADR-0001, "Producer settings"."""
     return {
         "bootstrap.servers": bootstrap_servers,
         "acks": "all",
