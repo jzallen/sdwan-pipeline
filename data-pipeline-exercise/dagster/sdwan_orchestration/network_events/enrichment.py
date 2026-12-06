@@ -113,22 +113,21 @@ class NetworkEventGenerator:
             "deviceStatus": edge.device_status,
             "links": links.serialize(),
             "inventoryMatched": company_device is not None,
-            "company": _company(company_device),
+            "company": self._company(company_device),
             "runId": self._run_id,
         }
 
-
-def _company(company_device: CompanyDevice | None) -> Company | None:
-    if company_device is None:
-        return None
-    return {
-        "companyId": company_device["companyId"],
-        "companyName": company_device["companyName"],
-        "siteId": company_device["siteId"],
-        "siteName": company_device["siteName"],
-        "city": company_device["city"],
-        "region": company_device["region"],
-        "utcOffsetHours": company_device["utcOffsetHours"],
-        "managementStatus": company_device["managementStatus"],
-        "serviceTier": company_device["serviceTier"],
-    }
+    @staticmethod
+    def _company(company_device: CompanyDevice | None) -> Company | None:
+        if company_device is not None:
+            return {
+                "companyId": company_device["companyId"],
+                "companyName": company_device["companyName"],
+                "siteId": company_device["siteId"],
+                "siteName": company_device["siteName"],
+                "city": company_device["city"],
+                "region": company_device["region"],
+                "utcOffsetHours": company_device["utcOffsetHours"],
+                "managementStatus": company_device["managementStatus"],
+                "serviceTier": company_device["serviceTier"],
+            }
