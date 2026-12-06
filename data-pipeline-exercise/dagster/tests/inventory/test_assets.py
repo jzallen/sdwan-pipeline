@@ -32,11 +32,31 @@ def test_company_inventory__materialized__calls_the_inventory_route_once(
 def test_company_inventory__materialized__stores_each_row_unchanged_under_its_serial(
     vendor_api,
 ) -> None:
-    [row] = vendor_api.company_inventory_response["devices"]
-
     result = dg.materialize([company_inventory], resources={"vendor_api": vendor_api})
 
-    assert result.output_for_node("company_inventory") == {"SIM-1-00021": row}
+    assert result.output_for_node("company_inventory") == {
+        "SIM-1-00021": {
+            "serialNumber": "SIM-1-00021",
+            "edgeId": 1000021,
+            "companyId": "C-CONTOSO",
+            "companyName": "Contoso Logistics",
+            "siteId": "SITE-1021",
+            "siteName": "Dallas site 1021",
+            "city": "Dallas",
+            "region": "Texas",
+            "utcOffsetHours": -5,
+            "managementStatus": "Managed",
+            "serviceTier": "Silver",
+            "links": [
+                {
+                    "interface": "GE1",
+                    "circuitId": "CKT-SIM-1-00021-GE1",
+                    "carrier": "Metro Fiber",
+                    "displayName": "Dallas primary",
+                }
+            ],
+        }
+    }
 
 
 def test_company_inventory__materialized__shows_its_row_count_in_the_ui_as_entries(
