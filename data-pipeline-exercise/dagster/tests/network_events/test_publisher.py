@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from unittest.mock import MagicMock, Mock, call
 
+import confluent_kafka
 import pytest
 from confluent_kafka import KafkaError
 
@@ -264,24 +265,32 @@ def test_producer_config__a_bootstrap_server__asks_for_all_acks_idempotence_and_
     }
 
 
-def test_with_kafka_producer__a_bootstrap_server__builds_its_producer_from_that_config() -> (
-    None
-):
-    producer_factory = Mock()
+def test_with_kafka_producer__a_bootstrap_server__builds_a_kafka_producer_with_the_publisher_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built_with: list[dict[str, object]] = []
 
-    NetworkEventsPublisher.with_kafka_producer(
-        bootstrap_servers="kafka.test:9093",
-        topic=TOPIC,
-        producer_factory=producer_factory,
+    class SpyProducer(confluent_kafka.Producer):
+        """The real producer, which does not expose its config, recording it."""
+
+        def __init__(self, config: dict[str, object]) -> None:
+            built_with.append(config)
+            super().__init__(config)
+
+    monkeypatch.setattr(confluent_kafka, "Producer", SpyProducer)
+
+    publisher = NetworkEventsPublisher.with_kafka_producer(
+        bootstrap_servers="kafka.test:9093", topic=TOPIC
     )
 
-    assert producer_factory.call_args_list == [
-        call(
+    assert (type(publisher._producer), built_with) == (
+        SpyProducer,
+        [
             {
                 "bootstrap.servers": "kafka.test:9093",
                 "acks": "all",
                 "enable.idempotence": True,
                 "message.timeout.ms": 25000,
             }
-        )
-    ]
+        ],
+    )

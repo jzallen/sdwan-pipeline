@@ -74,10 +74,6 @@ class Producer(Protocol):
     def flush(self, timeout: float) -> int: ...
 
 
-class ProducerFactory(Protocol):
-    def __call__(self, config: dict[str, object]) -> Producer: ...
-
-
 class BatchDeliveryContext:
     """Raises on exit unless every record of the batch was acknowledged.
 
@@ -148,9 +144,8 @@ class NetworkEventsPublisher:
         cls,
         bootstrap_servers: str,
         topic: str,
-        producer_factory: ProducerFactory = confluent_kafka.Producer,
     ) -> NetworkEventsPublisher:
-        return cls(producer_factory(producer_config(bootstrap_servers)), topic)
+        return cls(confluent_kafka.Producer(producer_config(bootstrap_servers)), topic)
 
     def publish(self, records: list[NetworkEventRecord]) -> None:
         if not records:
