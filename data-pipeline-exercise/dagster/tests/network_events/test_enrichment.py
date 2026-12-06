@@ -24,16 +24,16 @@ from sdwan_orchestration.network_events.enrichment import (
     NetworkEventGenerator,
 )
 from sdwan_orchestration.network_events.models import (
-    Edge,
-    Link,
+    NetworkEdge,
+    NetworkLink,
     UndeclaredVendorState,
 )
 from sdwan_orchestration.vendor_api.schemas import (
     CompanyDevice,
-    EdgeRecord,
+    Edge,
     EdgeState,
     InventoryIndex,
-    LinkRecord,
+    Link,
     LinkState,
     VendorDevicesResponse,
 )
@@ -42,9 +42,7 @@ DEVICE_STATUSES = {"HEALTHY", "OUTAGE", "NOT_MONITORED"}
 """Every `deviceStatus` the record contract declares."""
 
 
-def _link_record(
-    serial_number: str, interface: str, link_state: LinkState
-) -> LinkRecord:
+def _link_record(serial_number: str, interface: str, link_state: LinkState) -> Link:
     """One WAN link of `serial_number`, as the vendor reports it."""
     return {
         "id": 1,
@@ -62,7 +60,7 @@ def _link_record(
 
 def _edge_record(
     serial_number: str, edge_state: EdgeState, link_states: list[LinkState]
-) -> EdgeRecord:
+) -> Edge:
     """One edge, with one link per state in `link_states`.
 
     The tests that assert a record spell their edge out instead, so what is
@@ -87,7 +85,7 @@ def _edge_record(
     }
 
 
-def _snapshot(host: str, edges: list[EdgeRecord]) -> VendorDevicesResponse:
+def _snapshot(host: str, edges: list[Edge]) -> VendorDevicesResponse:
     return {"host": host, "observedAt": "2026-12-05T00:03:00Z", "edges": edges}
 
 
@@ -721,18 +719,18 @@ def test_network_event_generator__never_activated_undeclared_link__publishes() -
     ]
 
 
-def test_edge__undeclared_edge_state__refuses_on_construction() -> None:
+def test_network_edge__undeclared_edge_state__refuses_on_construction() -> None:
     record = _edge_record("SIM-1-00021", cast("EdgeState", "SUSPENDED"), [])
 
     with pytest.raises(UndeclaredVendorState, match=r"SIM-1-00021"):
-        Edge(record)
+        NetworkEdge(record)
 
 
-def test_link__undeclared_link_state__refuses_on_construction() -> None:
+def test_network_link__undeclared_link_state__refuses_on_construction() -> None:
     record = _link_record("SIM-1-00021", "GE1", cast("LinkState", "FLAPPING"))
 
     with pytest.raises(UndeclaredVendorState, match=r"SIM-1-00021"):
-        Link(record, "SIM-1-00021", "CONNECTED")
+        NetworkLink(record, "SIM-1-00021", "CONNECTED")
 
 
 def test_network_event_generator__snapshot__copies_host_observed_at_run_id() -> None:

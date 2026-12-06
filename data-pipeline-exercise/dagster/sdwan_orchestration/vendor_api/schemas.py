@@ -26,7 +26,7 @@ class VendorHost(TypedDict):
     delayMinutes: int
 
 
-class LinkRecord(TypedDict):
+class Link(TypedDict):
     """One WAN link of an edge."""
 
     id: int
@@ -41,7 +41,7 @@ class LinkRecord(TypedDict):
     lastActive: str
 
 
-class EdgeRecord(TypedDict):
+class Edge(TypedDict):
     """One device of a vendor host. A NEVER_ACTIVATED edge has no links."""
 
     id: int
@@ -54,7 +54,7 @@ class EdgeRecord(TypedDict):
     serviceState: str
     logicalId: str
     vendorSiteId: int
-    links: list[LinkRecord]
+    links: list[Link]
 
 
 class VendorDevicesResponse(TypedDict):
@@ -62,7 +62,7 @@ class VendorDevicesResponse(TypedDict):
 
     host: str
     observedAt: str
-    edges: list[EdgeRecord]
+    edges: list[Edge]
 
 
 class CompanyLink(TypedDict):

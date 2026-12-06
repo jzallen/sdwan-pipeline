@@ -1,9 +1,10 @@
-"""The device and the link the ADR-0001 status rules reason about.
+"""Business models of a device and a link for the network-events projection.
 
-A vendor response is untyped JSON the client hands on as it is. `Edge` and
-`Link` wrap one record of it each, so the rules are asked of a device and of a
-link instead of read out of a dict, and so each reading is checked once, where
-it is wrapped.
+A vendor response is untyped JSON the client hands on as it is.
+`NetworkEdge` and `NetworkLink` each wrap one vendor `Edge` or `Link` as the
+`network-events` record sees it, so the ADR-0001 status rules are asked of a
+device and of a link instead of read out of a dict, and each reading is
+checked once, where it is wrapped.
 
 `DEVICE_STATUS` and `LINK_STATUS` are the rules. Their keys are the states the
 vendor contract declares, so a state missing from a table is a state no rule
@@ -18,9 +19,9 @@ from collections.abc import Iterable, Iterator
 
 from sdwan_orchestration.network_events.record import DeviceStatus, LinkStatus
 from sdwan_orchestration.vendor_api.schemas import (
-    EdgeRecord,
+    Edge,
     EdgeState,
-    LinkRecord,
+    Link,
     LinkState,
 )
 
@@ -66,7 +67,7 @@ class UndeclaredVendorState(ValueError):
         )
 
 
-class Link:
+class NetworkLink:
     """One WAN link of a device, with the status its device's state gives it.
 
     The device's state is given at construction, by the device, so a link can
@@ -74,7 +75,7 @@ class Link:
     """
 
     def __init__(
-        self, record: LinkRecord, serial_number: str, device_state: EdgeState
+        self, record: Link, serial_number: str, device_state: EdgeState
     ) -> None:
         if record["state"] not in LINK_STATUS:
             raise UndeclaredVendorState(
@@ -104,10 +105,10 @@ class Link:
         return LINK_STATUS[self._record["state"]]
 
 
-class Edge:
+class NetworkEdge:
     """One device of a vendor host, with the status its state gives it."""
 
-    def __init__(self, record: EdgeRecord) -> None:
+    def __init__(self, record: Edge) -> None:
         if record["edgeState"] not in DEVICE_STATUS:
             raise UndeclaredVendorState(
                 "edgeState",
@@ -139,7 +140,7 @@ class Edge:
         device that was never in service."""
         return self._record["edgeState"] != "NEVER_ACTIVATED"
 
-    def links(self) -> Iterator[Link]:
+    def links(self) -> Iterator[NetworkLink]:
         """This device's links, wrapped and checked as they are drawn.
 
         One pass, consumed by whoever publishes them, so each link is checked
@@ -147,4 +148,4 @@ class Edge:
         undeclared state on a link nobody reads refuses nothing.
         """
         for record in self._record["links"]:
-            yield Link(record, self.serial_number, self.state)
+            yield NetworkLink(record, self.serial_number, self.state)

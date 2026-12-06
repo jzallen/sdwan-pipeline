@@ -21,7 +21,7 @@ import pytest
 from sdwan_orchestration.vendor_api.errors import VendorApiError, VendorApiUnreachable
 from sdwan_orchestration.vendor_api.schemas import (
     CompanyInventoryResponse,
-    EdgeRecord,
+    Edge,
     VendorDevicesResponse,
     VendorHost,
 )
@@ -37,7 +37,7 @@ def _vendor_host(name: str) -> VendorHost:
     }
 
 
-def _edge_record(serial_number: str) -> EdgeRecord:
+def _edge(serial_number: str) -> Edge:
     return {
         "id": 1000021,
         "serialNumber": serial_number,
@@ -64,7 +64,7 @@ class MockVendorApi:
             ("host_1",): {
                 "host": "host_1",
                 "observedAt": "2026-03-04T09:05:00Z",
-                "edges": [_edge_record("SIM-1-00021")],
+                "edges": [_edge("SIM-1-00021")],
             },
             ("host_unreachable",): VendorApiUnreachable(
                 "http://vendor-api:8080/vendor/host_unreachable/devices",

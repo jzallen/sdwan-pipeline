@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 
-from sdwan_orchestration.network_events.models import Edge, Link
+from sdwan_orchestration.network_events.models import NetworkEdge, NetworkLink
 from sdwan_orchestration.network_events.record import (
     SCHEMA_VERSION,
     Company,
@@ -32,7 +32,7 @@ from sdwan_orchestration.network_events.record import (
 from sdwan_orchestration.vendor_api.schemas import (
     CompanyDevice,
     CompanyLink,
-    EdgeRecord,
+    Edge,
     InventoryIndex,
     VendorDevicesResponse,
 )
@@ -41,7 +41,7 @@ from sdwan_orchestration.vendor_api.schemas import (
 class NetworkLinksBuilder:
     """The published links of one device, each with its company circuit."""
 
-    def __init__(self, edge: Edge, company_device: CompanyDevice | None) -> None:
+    def __init__(self, edge: NetworkEdge, company_device: CompanyDevice | None) -> None:
         self._edge = edge
         self._circuits = _circuits_by_interface(company_device)
 
@@ -55,7 +55,7 @@ class NetworkLinksBuilder:
             return []
         return [self._published_link(link) for link in self._edge.links()]
 
-    def _published_link(self, link: Link) -> NetworkEventLink:
+    def _published_link(self, link: NetworkLink) -> NetworkEventLink:
         circuit = self._circuits.get(link.interface)
         return {
             "interface": link.interface,
@@ -91,8 +91,8 @@ class NetworkEventGenerator:
         for edge_record in self._devices["edges"]:
             yield self._record(edge_record)
 
-    def _record(self, edge_record: EdgeRecord) -> NetworkEventRecord:
-        edge = Edge(edge_record)
+    def _record(self, edge_record: Edge) -> NetworkEventRecord:
+        edge = NetworkEdge(edge_record)
         company_device = self._inventory.get(edge.serial_number)
         links = NetworkLinksBuilder(edge, company_device)
         return {
