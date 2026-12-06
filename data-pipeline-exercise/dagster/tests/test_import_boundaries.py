@@ -21,6 +21,7 @@ PLAIN_MODULES = [
     "sdwan_orchestration.vendor_api.schemas",
     "sdwan_orchestration.vendor_api.errors",
     "sdwan_orchestration.network_events.record",
+    "sdwan_orchestration.network_events.models",
     "sdwan_orchestration.network_events.enrichment",
 ]
 

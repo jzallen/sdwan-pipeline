@@ -1,4 +1,4 @@
-"""What `enrich` promises a publisher: one `network-events` record per edge.
+"""What the generator promises a publisher: one record per vendor edge.
 
 Each test states its own vendor snapshot, its own inventory index and the whole
 record it expects, so the published JSON is readable in the test itself and a
@@ -21,15 +21,19 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from sdwan_orchestration.network_events.enrichment import (
+    NetworkEventGenerator,
+)
+from sdwan_orchestration.network_events.models import (
+    Edge,
+    Link,
     UndeclaredVendorState,
-    enrich,
 )
 from sdwan_orchestration.vendor_api.schemas import (
     CompanyDevice,
-    Edge,
+    EdgeRecord,
     EdgeState,
     InventoryIndex,
-    Link,
+    LinkRecord,
     LinkState,
     VendorDevicesResponse,
 )
@@ -38,7 +42,9 @@ DEVICE_STATUSES = {"HEALTHY", "OUTAGE", "NOT_MONITORED"}
 """Every `deviceStatus` the record contract declares."""
 
 
-def _link(serial_number: str, interface: str, link_state: LinkState) -> Link:
+def _link_record(
+    serial_number: str, interface: str, link_state: LinkState
+) -> LinkRecord:
     """One WAN link of `serial_number`, as the vendor reports it."""
     return {
         "id": 1,
@@ -54,9 +60,9 @@ def _link(serial_number: str, interface: str, link_state: LinkState) -> Link:
     }
 
 
-def _edge(
+def _edge_record(
     serial_number: str, edge_state: EdgeState, link_states: list[LinkState]
-) -> Edge:
+) -> EdgeRecord:
     """One edge, with one link per state in `link_states`.
 
     The tests that assert a record spell their edge out instead, so what is
@@ -75,17 +81,17 @@ def _edge(
         "logicalId": f"00000000-0000-4000-8000-{serial_number}",
         "vendorSiteId": 5100,
         "links": [
-            _link(serial_number, f"GE{slot}", link_state)
+            _link_record(serial_number, f"GE{slot}", link_state)
             for slot, link_state in enumerate(link_states, start=1)
         ],
     }
 
 
-def _snapshot(host: str, edges: list[Edge]) -> VendorDevicesResponse:
+def _snapshot(host: str, edges: list[EdgeRecord]) -> VendorDevicesResponse:
     return {"host": host, "observedAt": "2026-12-05T00:03:00Z", "edges": edges}
 
 
-def test_enrich__connected_edge_with_stable_links__healthy_device_and_links() -> None:
+def test_network_event_generator__stable_links__healthy_device_and_links() -> None:
     devices: VendorDevicesResponse = {
         "host": "host_1",
         "observedAt": "2026-12-05T00:03:00Z",
@@ -132,7 +138,7 @@ def test_enrich__connected_edge_with_stable_links__healthy_device_and_links() ->
     }
     inventory: InventoryIndex = {}
 
-    assert enrich(devices, inventory, "run-1") == [
+    assert list(NetworkEventGenerator(devices, inventory, "run-1")) == [
         {
             "schemaVersion": 1,
             "serialNumber": "SIM-1-00021",
@@ -166,7 +172,7 @@ def test_enrich__connected_edge_with_stable_links__healthy_device_and_links() ->
     ]
 
 
-def test_enrich__one_disconnected_link__healthy_device_and_failed_link() -> None:
+def test_network_event_generator__disconnected_link__healthy_and_failed_link() -> None:
     devices: VendorDevicesResponse = {
         "host": "host_1",
         "observedAt": "2026-12-05T00:03:00Z",
@@ -241,7 +247,7 @@ def test_enrich__one_disconnected_link__healthy_device_and_failed_link() -> None
         }
     }
 
-    assert enrich(devices, inventory, "run-1") == [
+    assert list(NetworkEventGenerator(devices, inventory, "run-1")) == [
         {
             "schemaVersion": 1,
             "serialNumber": "SIM-1-00016",
@@ -285,7 +291,7 @@ def test_enrich__one_disconnected_link__healthy_device_and_failed_link() -> None
     ]
 
 
-def test_enrich__offline_edge__outage_and_unknown_links_with_raw_state() -> None:
+def test_network_event_generator__offline__outage_and_unknown_links() -> None:
     devices: VendorDevicesResponse = {
         "host": "host_2",
         "observedAt": "2026-12-05T00:03:00Z",
@@ -332,7 +338,7 @@ def test_enrich__offline_edge__outage_and_unknown_links_with_raw_state() -> None
     }
     inventory: InventoryIndex = {}
 
-    assert enrich(devices, inventory, "run-1") == [
+    assert list(NetworkEventGenerator(devices, inventory, "run-1")) == [
         {
             "schemaVersion": 1,
             "serialNumber": "SIM-2-00005",
@@ -366,7 +372,7 @@ def test_enrich__offline_edge__outage_and_unknown_links_with_raw_state() -> None
     ]
 
 
-def test_enrich__never_activated_edge_with_links__not_monitored_and_no_links() -> None:
+def test_network_event_generator__never_activated__not_monitored_no_links() -> None:
     devices: VendorDevicesResponse = {
         "host": "host_3",
         "observedAt": "2026-12-05T00:03:00Z",
@@ -423,7 +429,7 @@ def test_enrich__never_activated_edge_with_links__not_monitored_and_no_links() -
         }
     }
 
-    assert enrich(devices, inventory, "run-1") == [
+    assert list(NetworkEventGenerator(devices, inventory, "run-1")) == [
         {
             "schemaVersion": 1,
             "serialNumber": "SIM-3-00020",
@@ -450,7 +456,7 @@ def test_enrich__never_activated_edge_with_links__not_monitored_and_no_links() -
     ]
 
 
-def test_enrich__serial_in_the_index__company_fields_and_its_circuits() -> None:
+def test_network_event_generator__matched_serial__company_and_circuits() -> None:
     devices: VendorDevicesResponse = {
         "host": "host_2",
         "observedAt": "2026-12-05T00:03:00Z",
@@ -519,7 +525,7 @@ def test_enrich__serial_in_the_index__company_fields_and_its_circuits() -> None:
         }
     }
 
-    assert enrich(devices, inventory, "run-1") == [
+    assert list(NetworkEventGenerator(devices, inventory, "run-1")) == [
         {
             "schemaVersion": 1,
             "serialNumber": "SIM-2-00034",
@@ -563,7 +569,7 @@ def test_enrich__serial_in_the_index__company_fields_and_its_circuits() -> None:
     ]
 
 
-def test_enrich__serial_not_in_the_index__no_company_and_no_circuits() -> None:
+def test_network_event_generator__unmatched_serial__no_company_or_circuits() -> None:
     devices: VendorDevicesResponse = {
         "host": "host_1",
         "observedAt": "2026-12-05T00:03:00Z",
@@ -620,7 +626,7 @@ def test_enrich__serial_not_in_the_index__no_company_and_no_circuits() -> None:
         }
     }
 
-    assert enrich(devices, inventory, "run-1") == [
+    assert list(NetworkEventGenerator(devices, inventory, "run-1")) == [
         {
             "schemaVersion": 1,
             "serialNumber": "SIM-1-00019",
@@ -646,22 +652,23 @@ def test_enrich__serial_not_in_the_index__no_company_and_no_circuits() -> None:
     ]
 
 
-def test_enrich__undeclared_edge_state__refuses_naming_device_and_state() -> None:
+def test_network_event_generator__undeclared_edge_state__refuses() -> None:
     devices = _snapshot(
-        "host_1", [_edge("SIM-1-00021", cast("EdgeState", "SUSPENDED"), [])]
+        "host_1",
+        [_edge_record("SIM-1-00021", cast("EdgeState", "SUSPENDED"), [])],
     )
     inventory: InventoryIndex = {}
 
     with pytest.raises(
         UndeclaredVendorState, match=r"SIM-1-00021 reports edgeState 'SUSPENDED'"
     ):
-        enrich(devices, inventory, "run-1")
+        list(NetworkEventGenerator(devices, inventory, "run-1"))
 
 
-def test_enrich__undeclared_link_state__refuses_naming_device_and_state() -> None:
+def test_network_event_generator__undeclared_link_state__refuses() -> None:
     devices = _snapshot(
         "host_1",
-        [_edge("SIM-1-00021", "CONNECTED", [cast("LinkState", "FLAPPING")])],
+        [_edge_record("SIM-1-00021", "CONNECTED", [cast("LinkState", "FLAPPING")])],
     )
     inventory: InventoryIndex = {}
 
@@ -669,13 +676,13 @@ def test_enrich__undeclared_link_state__refuses_naming_device_and_state() -> Non
         UndeclaredVendorState,
         match=r"SIM-1-00021 reports links\[\]\.state 'FLAPPING'",
     ):
-        enrich(devices, inventory, "run-1")
+        list(NetworkEventGenerator(devices, inventory, "run-1"))
 
 
-def test_enrich__offline_undeclared_link_state__refuses_snapshot() -> None:
+def test_network_event_generator__offline_undeclared_link__refuses() -> None:
     devices = _snapshot(
         "host_2",
-        [_edge("SIM-2-00005", "OFFLINE", [cast("LinkState", "FLAPPING")])],
+        [_edge_record("SIM-2-00005", "OFFLINE", [cast("LinkState", "FLAPPING")])],
     )
     inventory: InventoryIndex = {}
 
@@ -683,24 +690,52 @@ def test_enrich__offline_undeclared_link_state__refuses_snapshot() -> None:
         UndeclaredVendorState,
         match=r"SIM-2-00005 reports links\[\]\.state 'FLAPPING'",
     ):
-        enrich(devices, inventory, "run-1")
+        list(NetworkEventGenerator(devices, inventory, "run-1"))
 
 
-def test_enrich__never_activated_undeclared_link_state__refuses_snapshot() -> None:
+def test_network_event_generator__never_activated_undeclared_link__publishes() -> None:
     devices = _snapshot(
         "host_3",
-        [_edge("SIM-3-00020", "NEVER_ACTIVATED", [cast("LinkState", "FLAPPING")])],
+        [
+            _edge_record(
+                "SIM-3-00020", "NEVER_ACTIVATED", [cast("LinkState", "FLAPPING")]
+            )
+        ],
     )
     inventory: InventoryIndex = {}
 
-    with pytest.raises(
-        UndeclaredVendorState,
-        match=r"SIM-3-00020 reports links\[\]\.state 'FLAPPING'",
-    ):
-        enrich(devices, inventory, "run-1")
+    assert list(NetworkEventGenerator(devices, inventory, "run-1")) == [
+        {
+            "schemaVersion": 1,
+            "serialNumber": "SIM-3-00020",
+            "host": "host_3",
+            "observedAt": "2026-12-05T00:03:00Z",
+            "edgeState": "NEVER_ACTIVATED",
+            "edgeStateTime": "2026-12-05T00:00:00Z",
+            "deviceStatus": "NOT_MONITORED",
+            "links": [],
+            "inventoryMatched": False,
+            "company": None,
+            "runId": "run-1",
+        }
+    ]
 
 
-def test_enrich__snapshot_of_a_host__takes_host_observed_at_and_run_id() -> None:
+def test_edge__undeclared_edge_state__refuses_on_construction() -> None:
+    record = _edge_record("SIM-1-00021", cast("EdgeState", "SUSPENDED"), [])
+
+    with pytest.raises(UndeclaredVendorState, match=r"SIM-1-00021"):
+        Edge(record)
+
+
+def test_link__undeclared_link_state__refuses_on_construction() -> None:
+    record = _link_record("SIM-1-00021", "GE1", cast("LinkState", "FLAPPING"))
+
+    with pytest.raises(UndeclaredVendorState, match=r"SIM-1-00021"):
+        Link(record, "SIM-1-00021", "CONNECTED")
+
+
+def test_network_event_generator__snapshot__copies_host_observed_at_run_id() -> None:
     devices: VendorDevicesResponse = {
         "host": "host_3",
         "observedAt": "2026-12-05T00:18:45Z",
@@ -734,8 +769,9 @@ def test_enrich__snapshot_of_a_host__takes_host_observed_at_and_run_id() -> None
         ],
     }
     inventory: InventoryIndex = {}
+    run_id = "2b9f1c74-5f3e-4a10-9c2d-7e1a8b0d4f66"
 
-    assert enrich(devices, inventory, "2b9f1c74-5f3e-4a10-9c2d-7e1a8b0d4f66") == [
+    assert list(NetworkEventGenerator(devices, inventory, run_id)) == [
         {
             "schemaVersion": 1,
             "serialNumber": "SIM-3-00100",
@@ -761,7 +797,7 @@ def test_enrich__snapshot_of_a_host__takes_host_observed_at_and_run_id() -> None
     ]
 
 
-def test_enrich__host_snapshot_of_mixed_states__one_record_per_edge_in_order() -> None:
+def test_network_event_generator__mixed_states__one_record_per_edge_in_order() -> None:
     devices: VendorDevicesResponse = {
         "host": "host_1",
         "observedAt": "2026-12-05T00:03:00Z",
@@ -899,7 +935,7 @@ def test_enrich__host_snapshot_of_mixed_states__one_record_per_edge_in_order() -
         },
     }
 
-    assert enrich(devices, inventory, "run-1") == [
+    assert list(NetworkEventGenerator(devices, inventory, "run-1")) == [
         {
             "schemaVersion": 1,
             "serialNumber": "SIM-1-00016",
@@ -1029,7 +1065,10 @@ def _snapshots(
         st.sampled_from(get_args(LinkState)), min_size=min_links, max_size=2
     )
     edges = st.builds(
-        _edge, st.sampled_from(SERIALS), st.sampled_from(edge_states), links
+        _edge_record,
+        st.sampled_from(SERIALS),
+        st.sampled_from(edge_states),
+        links,
     )
     return st.builds(
         _snapshot,
@@ -1050,10 +1089,10 @@ def _run_ids() -> st.SearchStrategy[str]:
 
 
 @given(_snapshots(min_edges=1), _indexes(), _run_ids())
-def test_enrich__any_declared_snapshot__gives_every_record_one_device_status(
+def test_network_event_generator__any_snapshot__one_device_status_each(
     devices: VendorDevicesResponse, inventory: InventoryIndex, run_id: str
 ) -> None:
-    records = enrich(devices, inventory, run_id)
+    records = list(NetworkEventGenerator(devices, inventory, run_id))
 
     statuses = [record["deviceStatus"] for record in records]
     assert len(statuses) == len(devices["edges"])
@@ -1065,10 +1104,10 @@ def test_enrich__any_declared_snapshot__gives_every_record_one_device_status(
     _indexes(),
     _run_ids(),
 )
-def test_enrich__any_offline_snapshot__never_gives_an_outage_a_failed_link(
+def test_network_event_generator__offline_snapshot__no_failed_link(
     devices: VendorDevicesResponse, inventory: InventoryIndex, run_id: str
 ) -> None:
-    records = enrich(devices, inventory, run_id)
+    records = list(NetworkEventGenerator(devices, inventory, run_id))
 
     assert {
         link["linkStatus"]
