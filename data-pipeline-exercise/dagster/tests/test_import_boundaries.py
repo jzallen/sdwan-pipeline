@@ -6,6 +6,12 @@ inside this suite would prove nothing: pytest has already imported Dagster for
 the other tests, so the probe runs in a fresh interpreter, where `sys.modules`
 shows exactly what the import itself loaded. A later issue that adds a plain
 module adds it to `PLAIN_MODULES`.
+
+`network_events.publisher` is checked on its own, because it is plain Python
+that does import `confluent_kafka`: the broker's client is what it publishes
+through. What it must still not pull in is Dagster, so a script or a unit test
+publishes a batch without a code location, and `requests`, which belongs to the
+vendor API side of the pipeline.
 """
 
 from __future__ import annotations
@@ -35,18 +41,16 @@ import {module}
 
 print(json.dumps([
     name
-    for name in ("dagster", "requests", "confluent_kafka")
+    for name in {watched}
     if name in sys.modules
 ]))
 """
 
 
-@pytest.mark.parametrize("module", PLAIN_MODULES)
-def test_import__plain_module_in_fresh_interpreter__loads_no_dagster_requests_or_kafka(
-    module: str,
-) -> None:
+def _modules_loaded_by(module: str, watched: tuple[str, ...]) -> list[str]:
+    """Which of `watched` a fresh interpreter loads when it imports `module`."""
     probe = subprocess.run(
-        [sys.executable, "-c", _PROBE.format(module=module)],
+        [sys.executable, "-c", _PROBE.format(module=module, watched=watched)],
         cwd=_PACKAGE_ROOT,
         capture_output=True,
         text=True,
@@ -54,4 +58,20 @@ def test_import__plain_module_in_fresh_interpreter__loads_no_dagster_requests_or
     )
 
     assert probe.returncode == 0, probe.stderr
-    assert json.loads(probe.stdout) == []
+    return json.loads(probe.stdout)
+
+
+@pytest.mark.parametrize("module", PLAIN_MODULES)
+def test_import__plain_module_in_fresh_interpreter__loads_no_dagster_requests_or_kafka(
+    module: str,
+) -> None:
+    assert _modules_loaded_by(module, ("dagster", "requests", "confluent_kafka")) == []
+
+
+def test_import__publisher_in_fresh_interpreter__loads_no_dagster_or_requests() -> None:
+    assert (
+        _modules_loaded_by(
+            "sdwan_orchestration.network_events.publisher", ("dagster", "requests")
+        )
+        == []
+    )
