@@ -46,6 +46,19 @@ class NetworkEventsPublishError(Exception):
         self.record_count = record_count
         self.cause = cause
 
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, NetworkEventsPublishError):
+            return NotImplemented
+        return self._fields() == other._fields()
+
+    # Defining __eq__ alone would set __hash__ to None and make the error
+    # unhashable.
+    def __hash__(self) -> int:
+        return hash(self._fields())
+
+    def _fields(self) -> tuple[str, int, int, str]:
+        return (self.topic, self.failed_count, self.record_count, self.cause)
+
 
 class DeliveryReport(Protocol):
     def __call__(

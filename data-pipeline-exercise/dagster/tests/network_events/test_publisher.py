@@ -181,7 +181,13 @@ def test_publish__default_context_and_a_producer_that_never_reports__raises() ->
     with pytest.raises(NetworkEventsPublishError) as raised:
         publisher.publish([_record("SIM-1-00001"), _record("SIM-1-00002")])
 
-    assert (raised.value.failed_count, raised.value.record_count) == (2, 2)
+    assert raised.value == NetworkEventsPublishError(
+        topic="network-events",
+        failed_count=2,
+        record_count=2,
+        cause="2 message(s) were still waiting to be sent when the flush timed out, "
+        "so the broker never reported on them",
+    )
 
 
 def test_batch_delivery_context__every_record_acknowledged__exits_without_raising() -> (
@@ -199,12 +205,11 @@ def test_batch_delivery_context__a_delivery_reports_an_error__raises_publish_err
             report_delivery(error=KafkaError(KafkaError._MSG_TIMED_OUT), message=None)
             report_delivery(error=None, message=None)
 
-    error = raised.value
-    assert (error.topic, error.failed_count, error.record_count, error.cause) == (
-        "network-events",
-        1,
-        3,
-        'the first error was KafkaError{code=_MSG_TIMED_OUT,val=-192,str="Local: Message timed out"}',
+    assert raised.value == NetworkEventsPublishError(
+        topic="network-events",
+        failed_count=1,
+        record_count=3,
+        cause='the first error was KafkaError{code=_MSG_TIMED_OUT,val=-192,str="Local: Message timed out"}',
     )
 
 
@@ -216,11 +221,11 @@ def test_batch_delivery_context__several_deliveries_report_errors__counts_all_an
             report_delivery(error=KafkaError(KafkaError.NOT_ENOUGH_REPLICAS), message=None)
             report_delivery(error=KafkaError(KafkaError._MSG_TIMED_OUT), message=None)
 
-    error = raised.value
-    assert (error.failed_count, error.record_count, error.cause) == (
-        2,
-        2,
-        'the first error was KafkaError{code=NOT_ENOUGH_REPLICAS,val=19,str="Broker: Not enough in-sync replicas"}',
+    assert raised.value == NetworkEventsPublishError(
+        topic="network-events",
+        failed_count=2,
+        record_count=2,
+        cause='the first error was KafkaError{code=NOT_ENOUGH_REPLICAS,val=19,str="Broker: Not enough in-sync replicas"}',
     )
 
 
@@ -231,12 +236,11 @@ def test_batch_delivery_context__records_get_no_delivery_report__raises_naming_t
         with BatchDeliveryContext(TOPIC, 3) as report_delivery:
             report_delivery(error=None, message=None)
 
-    error = raised.value
-    assert (error.topic, error.failed_count, error.record_count, error.cause) == (
-        "network-events",
-        2,
-        3,
-        "2 message(s) were still waiting to be sent when the flush timed out, "
+    assert raised.value == NetworkEventsPublishError(
+        topic="network-events",
+        failed_count=2,
+        record_count=3,
+        cause="2 message(s) were still waiting to be sent when the flush timed out, "
         "so the broker never reported on them",
     )
 
