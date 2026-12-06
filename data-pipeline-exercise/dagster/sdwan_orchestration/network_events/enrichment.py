@@ -1,39 +1,22 @@
 """The ADR-0001 status rules: a vendor snapshot in, published records out.
 
-Pure functions over the decoded vendor JSON, as ADR-0001 asks for, so the
-rules are unit-testable on their own: nothing here imports Dagster, `requests`
-or `confluent_kafka`. The shapes going in are the ones the vendor client
-already declares in `vendor_api.schemas`, the shapes coming out are the ones
-`network_events.record` declares, and this module declares neither.
+Pure functions over the decoded vendor JSON, so the rules are unit-testable on
+their own: nothing here imports Dagster, `requests` or `confluent_kafka`. The
+shapes going in are the vendor client's, the shapes coming out are
+`network_events.record`'s, and this module declares neither.
 
-There is one rule per `edgeState`, and each is a decision of ADR-0001:
+A `CONNECTED` device is `HEALTHY`, and its links speak for themselves. An
+`OFFLINE` device is an `OUTAGE` and is the root cause, so each of its links
+keeps its raw `state` for audit but derives `linkStatus: UNKNOWN`, never
+`FAILED`: counting them as failures would open several incidents for one
+problem. A `NEVER_ACTIVATED` device is `NOT_MONITORED` with no links at all, so
+no consumer starts an outage timer for a device that was never in service.
 
-- `CONNECTED` is `HEALTHY`, and its links speak for themselves: a `STABLE`
-  link is `HEALTHY`, a `DISCONNECTED` one `FAILED`.
-- `OFFLINE` is `OUTAGE`, and the device is the root cause, so each link keeps
-  its raw `state` for audit but derives `linkStatus: UNKNOWN`, never `FAILED`.
-  Counting an offline device's links as failures would open several incidents
-  for one problem.
-- `NEVER_ACTIVATED` is `NOT_MONITORED` with an empty `links` list, even when
-  the vendor sent links, so no consumer starts an outage timer for a device
-  that was never in service.
-
-There is no fourth rule and no fallback. `EdgeState` and `LinkState` are the
-states the vendor contract declares, and a reading outside them has no rule:
-publishing it under a guessed `deviceStatus` would hand a consumer a derived
-status this contract never defined. Every state of an edge and of each of its
-links is read before the edge's record is built, so such a reading raises
-`UndeclaredVendorState`, naming the device and the value, and the host's
-snapshot is not published. That holds for a link of an `OFFLINE` or
-`NEVER_ACTIVATED` device too, whose `linkStatus` these rules do not take from
-the link: the vendor contract is broken either way, and the fix is the same.
-
-The rules below are matched state by state over those two `Literal`s, so the
-states this module judges are the client's, never a second list beside them.
-The closing `assert_never` of each match is not a fallback: it is the half of
-that message's remedy a reader could forget. A state added to `EdgeState` or
-`LinkState` without a rule here fails loudly on the first device that reports
-it, rather than publishing a record whose derived status is missing.
+There is no fallback. A reading outside `EdgeState` or `LinkState` has no rule,
+and publishing it under a guessed status would hand a consumer a derived status
+this contract never defined, so every state of an edge and of each of its links
+is read before that edge's record is built, and an undeclared one raises
+`UndeclaredVendorState` instead of a record.
 """
 
 from __future__ import annotations
@@ -80,9 +63,6 @@ class UndeclaredVendorState(ValueError):
             f"network_events.enrichment, or ask the vendor why {field} is "
             f"{state!r}."
         )
-        self.field = field
-        self.serial_number = serial_number
-        self.state = state
 
 
 def enrich(
@@ -132,8 +112,9 @@ def _record(
 ) -> NetworkEventRecord:
     serial_number = edge["serialNumber"]
     edge_state = _declared_edge_state(serial_number, edge["edgeState"])
-    link_states = [
-        _declared_link_state(serial_number, link["state"]) for link in edge["links"]
+    declared_links = [
+        (link, _declared_link_state(serial_number, link["state"]))
+        for link in edge["links"]
     ]
     return {
         "schemaVersion": SCHEMA_VERSION,
@@ -144,10 +125,7 @@ def _record(
         "edgeStateTime": edge["edgeStateTime"],
         "deviceStatus": _device_status(edge_state),
         "links": _links(
-            edge_state,
-            edge["links"],
-            link_states,
-            _circuits_by_interface(company_device),
+            edge_state, declared_links, _circuits_by_interface(company_device)
         ),
         "inventoryMatched": company_device is not None,
         "company": _company(company_device),
@@ -188,13 +166,14 @@ def _device_status(edge_state: EdgeState) -> DeviceStatus:
 
 def _links(
     edge_state: EdgeState,
-    links: list[Link],
-    link_states: list[LinkState],
+    declared_links: list[tuple[Link, LinkState]],
     circuits: Mapping[str, CompanyLink],
 ) -> list[NetworkEventLink]:
     """The record's links: one per vendor link, with its device's rule applied.
 
-    `link_states` are the already-read states of `links`, in the same order.
+    Each vendor link arrives paired with its already-read state, so a state the
+    contract does not declare has stopped the snapshot before this point, even
+    on the `NEVER_ACTIVATED` device whose links this drops.
     """
     match edge_state:
         case "NEVER_ACTIVATED":
@@ -202,12 +181,12 @@ def _links(
         case "CONNECTED":
             return [
                 _link(link, link_state, _connected_link_status(link_state), circuits)
-                for link, link_state in zip(links, link_states, strict=True)
+                for link, link_state in declared_links
             ]
         case "OFFLINE":
             return [
                 _link(link, link_state, "UNKNOWN", circuits)
-                for link, link_state in zip(links, link_states, strict=True)
+                for link, link_state in declared_links
             ]
         case _:
             assert_never(edge_state)
@@ -266,6 +245,3 @@ def _company(company_device: CompanyDevice | None) -> Company | None:
         "managementStatus": company_device["managementStatus"],
         "serviceTier": company_device["serviceTier"],
     }
-
-
-__all__ = ["UndeclaredVendorState", "enrich"]
