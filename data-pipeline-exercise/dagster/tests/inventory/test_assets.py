@@ -4,8 +4,6 @@ The `vendor_api` fixture (tests/conftest.py) never reaches HTTP and succeeds by
 default.
 """
 
-from __future__ import annotations
-
 from unittest import mock
 
 import dagster as dg

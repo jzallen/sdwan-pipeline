@@ -16,8 +16,6 @@ outcome makes it visible in the test, in one of two ways:
   built fresh per test. A test edits one before calling the code.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from sdwan_orchestration.vendor_api.errors import VendorApiError, VendorApiUnreachable

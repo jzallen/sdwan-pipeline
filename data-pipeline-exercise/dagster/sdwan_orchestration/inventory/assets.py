@@ -5,15 +5,14 @@ changes, so the asset calls it and stores the answer's rows unchanged, keyed by
 serial number, through the default IO manager. Downstream assets read the
 stored rows instead of calling the route.
 
-Two Dagster constraints shape the asset's signature:
+The asset's return type is `dict`, not `InventoryIndex`: Dagster type-checks a
+declared output with `isinstance`, which a TypedDict value type refuses.
 
-- The return type is `dict`, not `InventoryIndex`. Dagster type-checks a
-  declared output with `isinstance`, which a TypedDict value type refuses.
-- `context` has no annotation. With `from __future__ import annotations`,
-  Dagster receives the annotation as a string and rejects it.
+This module must not use `from __future__ import annotations`. Dagster 1.13
+compares the `context` annotation with its context classes without resolving
+it, so a string annotation fails at import with "Cannot annotate `context`
+parameter with type dg.AssetExecutionContext".
 """
-
-from __future__ import annotations
 
 import dagster as dg
 
@@ -33,7 +32,9 @@ telemetry, so once a day is enough."""
     ),
     automation_condition=dg.AutomationCondition.on_missing(),
 )
-def company_inventory(context, vendor_api: VendorApiResource) -> dict:
+def company_inventory(
+    context: dg.AssetExecutionContext, vendor_api: VendorApiResource
+) -> dict:
     """Fetch the inventory and store its rows keyed by serial number."""
     index: InventoryIndex = {
         device["serialNumber"]: device

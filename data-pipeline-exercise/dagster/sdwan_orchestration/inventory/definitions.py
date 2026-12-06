@@ -8,8 +8,6 @@ is registered in `sdwan_orchestration.definitions`, not here, because it
 covers every asset in the code location.
 """
 
-from __future__ import annotations
-
 import dagster as dg
 
 from .assets import (

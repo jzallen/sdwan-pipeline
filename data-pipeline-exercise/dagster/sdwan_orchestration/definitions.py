@@ -12,8 +12,6 @@ package, because it targets every asset and two packages declaring the same
 sensor name would collide.
 """
 
-from __future__ import annotations
-
 import dagster as dg
 
 # Import the module, not its `defs`: Dagster refuses a module with two

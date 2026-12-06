@@ -5,8 +5,6 @@ daily schedule. The code location itself adds the automation condition sensor,
 running, which Dagster would otherwise leave stopped.
 """
 
-from __future__ import annotations
-
 import dagster as dg
 
 from sdwan_orchestration.definitions import defs
