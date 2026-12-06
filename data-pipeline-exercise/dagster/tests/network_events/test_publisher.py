@@ -192,7 +192,7 @@ def test_batch_delivery_context__every_record_acknowledged__exits_without_raisin
         report_delivery(error=None, message=None)
 
 
-def test_batch_delivery_context__a_delivery_reports_an_error__raises_naming_it() -> None:
+def test_batch_delivery_context__a_delivery_reports_an_error__raises_publish_error() -> None:
     with pytest.raises(NetworkEventsPublishError) as raised:
         with BatchDeliveryContext(TOPIC, 3) as report_delivery:
             report_delivery(error=None, message=None)
