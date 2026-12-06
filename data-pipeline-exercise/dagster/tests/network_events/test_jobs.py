@@ -32,6 +32,7 @@ from sdwan_orchestration.network_events.jobs import (
     network_events_poll_schedule,
     network_events_published,
 )
+from sdwan_orchestration.network_events.publisher import RecordBatch
 from sdwan_orchestration.network_events.schemas import NetworkEventRecord
 from sdwan_orchestration.vendor_api.errors import VendorApiUnreachable
 from sdwan_orchestration.vendor_api.schemas import VendorDevicesResponse, VendorHost
@@ -102,15 +103,15 @@ not, so a batch shows both an enriched and an unmatched reading."""
 class FakeNetworkEventsPublisher:
     """`NetworkEventsPublisherResource.publish`, keeping each batch it is given.
 
-    One list per call, so a test sees how many times a run published as well as
-    what it published.
+    One list per call, drawn from the batch as the real publisher draws it, so
+    a test sees how many times a run published as well as what it published.
     """
 
     def __init__(self) -> None:
         self.batches: list[list[NetworkEventRecord]] = []
 
-    def publish(self, records: list[NetworkEventRecord]) -> None:
-        self.batches.append(records)
+    def publish(self, records: RecordBatch) -> None:
+        self.batches.append(list(records))
 
 
 class PolledHostsVendorApi(MockVendorApi):

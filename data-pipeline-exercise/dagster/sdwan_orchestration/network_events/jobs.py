@@ -3,9 +3,10 @@
 Only wiring lives here. A host is a static partition of
 `network_events_published`, so the hosts are polled in one run each and a slow
 host delays no other. What a run does is owned elsewhere:
-`network_events.enrichment` builds the records and
-`NetworkEventsPublisherResource` publishes them as one flushed batch, an empty
-batch included -- a host with no device is a fact, not a special case.
+`network_events.enrichment` builds the records one at a time as
+`NetworkEventsPublisherResource` draws and publishes them in one flushed batch,
+so a host's records are never all held in memory. An empty batch is the
+publisher's to skip -- a host with no device is a fact, not a special case.
 
 The inventory arrives as an asset input, so Dagster loads the rows the
 `company_inventory` asset stored through the IO manager. A poll never calls
@@ -106,12 +107,10 @@ def network_events_published(
 ) -> None:
     """Read this partition's host once and publish its records as one batch."""
     host_entry = _host_entry(vendor_api.list_hosts(), context.partition_key)
-    records = list(
-        NetworkEventGenerator(
-            vendor_api.fetch_host_devices(host_entry),
-            company_inventory,
-            run_id=context.run.run_id,
-        )
+    records = NetworkEventGenerator(
+        vendor_api.fetch_host_devices(host_entry),
+        company_inventory,
+        run_id=context.run.run_id,
     )
     network_events_publisher.publish(records)
     context.add_output_metadata({"records": len(records)})
