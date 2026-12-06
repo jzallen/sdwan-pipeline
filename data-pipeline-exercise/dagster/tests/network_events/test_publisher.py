@@ -36,19 +36,27 @@ class FakeProducer:
     a Kafka error. `undelivered` is how many of the produced messages are
     still queued when `flush` returns: those get no delivery report at all,
     as the real producer gives none for a message it never sent, and `flush`
-    answers with their count.
+    answers with their count. `full_queue_after` is how many messages the
+    local queue takes before `produce` raises `BufferError`, as the real
+    producer does when its queue is full.
     """
 
     def __init__(
-        self, failing_keys: tuple[str, ...] = (), undelivered: int = 0
+        self,
+        failing_keys: tuple[str, ...] = (),
+        undelivered: int = 0,
+        full_queue_after: int | None = None,
     ) -> None:
         self.produced: list[tuple[str, str, str]] = []
         self.flushes: list[float] = []
         self._failing_keys = set(failing_keys)
         self._undelivered = undelivered
+        self._full_queue_after = full_queue_after
         self._pending: list[tuple[str, object]] = []
 
     def produce(self, topic: str, *, key: str, value: str, on_delivery: object) -> None:
+        if len(self.produced) == self._full_queue_after:
+            raise BufferError("Local: Queue full")
         self.produced.append((topic, key, value))
         self._pending.append((key, on_delivery))
 
@@ -234,3 +242,16 @@ def test_publish__an_empty_batch__produces_nothing_and_raises_nothing() -> None:
     NetworkEventsPublisher(producer, TOPIC).publish([])
 
     assert (producer.produced, producer.flushes) == ([], [])
+
+
+def test_publish__the_local_queue_fills_up__raises_the_queue_error_without_flushing() -> (
+    None
+):
+    producer = FakeProducer(full_queue_after=1)
+
+    with pytest.raises(BufferError):
+        NetworkEventsPublisher(producer, TOPIC).publish(
+            [_record("SIM-1-00001"), _record("SIM-1-00002")]
+        )
+
+    assert producer.flushes == []
