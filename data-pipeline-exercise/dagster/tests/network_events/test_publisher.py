@@ -188,16 +188,16 @@ def test_batch_delivery_context__every_record_acknowledged__exits_without_raisin
     None
 ):
     with BatchDeliveryContext(TOPIC, 2) as report_delivery:
-        report_delivery(None, None)
-        report_delivery(None, None)
+        report_delivery(error=None, message=None)
+        report_delivery(error=None, message=None)
 
 
 def test_batch_delivery_context__a_delivery_reports_an_error__raises_naming_it() -> None:
     with pytest.raises(NetworkEventsPublishError) as raised:
         with BatchDeliveryContext(TOPIC, 3) as report_delivery:
-            report_delivery(None, None)
-            report_delivery(KafkaError(KafkaError._MSG_TIMED_OUT), None)
-            report_delivery(None, None)
+            report_delivery(error=None, message=None)
+            report_delivery(error=KafkaError(KafkaError._MSG_TIMED_OUT), message=None)
+            report_delivery(error=None, message=None)
 
     error = raised.value
     assert (error.topic, error.failed_count, error.record_count, error.cause) == (
@@ -213,8 +213,8 @@ def test_batch_delivery_context__several_deliveries_report_errors__counts_all_an
 ):
     with pytest.raises(NetworkEventsPublishError) as raised:
         with BatchDeliveryContext(TOPIC, 2) as report_delivery:
-            report_delivery(KafkaError(KafkaError.NOT_ENOUGH_REPLICAS), None)
-            report_delivery(KafkaError(KafkaError._MSG_TIMED_OUT), None)
+            report_delivery(error=KafkaError(KafkaError.NOT_ENOUGH_REPLICAS), message=None)
+            report_delivery(error=KafkaError(KafkaError._MSG_TIMED_OUT), message=None)
 
     error = raised.value
     assert (error.failed_count, error.record_count, error.cause) == (
@@ -229,7 +229,7 @@ def test_batch_delivery_context__records_get_no_delivery_report__raises_naming_t
 ):
     with pytest.raises(NetworkEventsPublishError) as raised:
         with BatchDeliveryContext(TOPIC, 3) as report_delivery:
-            report_delivery(None, None)
+            report_delivery(error=None, message=None)
 
     error = raised.value
     assert (error.topic, error.failed_count, error.record_count, error.cause) == (
