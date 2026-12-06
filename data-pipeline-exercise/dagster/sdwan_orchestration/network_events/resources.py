@@ -3,8 +3,9 @@
 Builds the publisher from configuration, so an asset hands over its records
 without knowing a bootstrap server, a topic or `confluent_kafka`.
 
-Each call builds its own producer, publishes the batch and flushes it before
-returning, so no record is left buffered in a producer nobody holds any more.
+Each call with records builds its own producer, publishes the batch and flushes
+it before returning, so no record is left buffered in a producer nobody holds
+any more. An empty batch builds no producer and opens no connection.
 A test or a job swaps in a fake by registering another object with a `publish`
 method under `network_events_publisher`.
 """
@@ -30,6 +31,8 @@ class NetworkEventsPublisherResource(dg.ConfigurableResource):
     topic: str = SETTINGS.network_events_topic
 
     def publish(self, records: list[NetworkEventRecord]) -> None:
+        if not records:
+            return
         self._publisher().publish(records)
 
     def _publisher(self) -> NetworkEventsPublisher:

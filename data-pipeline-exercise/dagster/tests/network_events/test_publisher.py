@@ -54,11 +54,12 @@ class FakeProducer:
 
     def flush(self, timeout: float) -> int:
         self.flushes.append(timeout)
-        sent = self._pending[: len(self._pending) - self._undelivered]
+        still_queued = min(self._undelivered, len(self._pending))
+        sent = self._pending[: len(self._pending) - still_queued]
         self._pending = []
         for key, on_delivery in sent:
             on_delivery(self._delivery_error(key), f"message for {key}")
-        return self._undelivered
+        return still_queued
 
     def _delivery_error(self, key: str) -> KafkaError | None:
         if key in self._failing_keys:
@@ -196,10 +197,13 @@ def test_publish__kafka_reports_a_failed_delivery__raises_naming_the_failed_coun
             [_record("SIM-1-00001"), _record("SIM-1-00002"), _record("SIM-1-00003")]
         )
 
-    message = str(raised.value)
-    assert "1 of 3 records" in message
-    assert "network-events" in message
-    assert "Local: Message timed out" in message
+    error = raised.value
+    assert (error.topic, error.failed_count, error.record_count, error.cause) == (
+        "network-events",
+        1,
+        3,
+        'the first error was KafkaError{code=_MSG_TIMED_OUT,val=-192,str="Local: Message timed out"}',
+    )
 
 
 def test_publish__flush_leaves_messages_undelivered__raises_naming_the_failed_count() -> (
@@ -212,10 +216,14 @@ def test_publish__flush_leaves_messages_undelivered__raises_naming_the_failed_co
             [_record("SIM-1-00001"), _record("SIM-1-00002"), _record("SIM-1-00003")]
         )
 
-    message = str(raised.value)
-    assert "2 of 3 records" in message
-    assert "network-events" in message
-    assert "still waiting to be sent" in message
+    error = raised.value
+    assert (error.topic, error.failed_count, error.record_count, error.cause) == (
+        "network-events",
+        2,
+        3,
+        "2 message(s) were still waiting to be sent when the flush timed out, "
+        "so the broker never reported on them",
+    )
 
 
 def test_publish__an_empty_batch__produces_nothing_and_raises_nothing() -> None:

@@ -64,6 +64,7 @@ class NetworkEventsPublishError(Exception):
         self.topic = topic
         self.failed_count = failed_count
         self.record_count = record_count
+        self.cause = cause
 
 
 class DeliveryReport(Protocol):
@@ -154,10 +155,15 @@ class NetworkEventsPublisher:
         cls,
         bootstrap_servers: str,
         topic: str,
-        producer_factory: ProducerFactory = confluent_kafka.Producer,
+        producer_factory: ProducerFactory | None = None,
     ) -> NetworkEventsPublisher:
-        """A publisher over a real producer built with `producer_config()`."""
-        return cls(producer_factory(producer_config(bootstrap_servers)), topic)
+        """A publisher over a producer built with `producer_config()`.
+
+        Without a `producer_factory`, `confluent_kafka.Producer` builds it,
+        looked up at call time so a test can patch it.
+        """
+        factory = producer_factory or confluent_kafka.Producer
+        return cls(factory(producer_config(bootstrap_servers)), topic)
 
     def publish(self, records: list[NetworkEventRecord]) -> None:
         """Puts every record on the topic, or raises
