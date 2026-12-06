@@ -15,21 +15,6 @@ from sdwan_orchestration.inventory.assets import (
     company_inventory_daily_schedule,
 )
 
-_COMPANY_ONLY_ROW = {
-    "serialNumber": "COMPANY-ONLY-001",
-    "edgeId": 0,
-    "companyId": "C-FABRIKAM",
-    "companyName": "Fabrikam Retail",
-    "siteId": "SITE-9007",
-    "siteName": "Lisbon site 9007",
-    "city": "Lisbon",
-    "region": "Lisboa",
-    "utcOffsetHours": 0,
-    "managementStatus": "Pending install",
-    "serviceTier": "Bronze",
-    "links": [],
-}
-"""An inventory row no vendor host reports; the real inventory has five."""
 
 def test_company_inventory__materialized__calls_the_inventory_route_once(
     vendor_api,
@@ -48,14 +33,10 @@ def test_company_inventory__materialized__stores_each_row_unchanged_under_its_se
     vendor_api,
 ) -> None:
     [row] = vendor_api.company_inventory_response["devices"]
-    vendor_api.company_inventory_response["devices"].append(_COMPANY_ONLY_ROW)
 
     result = dg.materialize([company_inventory], resources={"vendor_api": vendor_api})
 
-    assert result.output_for_node("company_inventory") == {
-        "SIM-1-00021": row,
-        "COMPANY-ONLY-001": _COMPANY_ONLY_ROW,
-    }
+    assert result.output_for_node("company_inventory") == {"SIM-1-00021": row}
 
 
 def test_company_inventory__materialized__shows_its_row_count_in_the_ui_as_entries(

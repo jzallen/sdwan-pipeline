@@ -13,8 +13,7 @@ outcome makes it visible in the test, in one of two ways:
   `VendorApiUnreachable` the real client raises, so a test that makes the code
   fetch that host gets that failure.
 - **By stub response.** Each instance holds its stub responses as attributes,
-  built fresh per test. A test edits one, for example appending a
-  `COMPANY-ONLY-*` row to `company_inventory_response`, before calling the code.
+  built fresh per test. A test edits one before calling the code.
 """
 
 from __future__ import annotations
