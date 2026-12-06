@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, Mock, call
 import confluent_kafka
 import pytest
 from confluent_kafka import KafkaError
+from confluent_kafka import Producer as KafkaProducer
 
 from sdwan_orchestration.network_events.publisher import (
     BatchDeliveryContext,
@@ -88,9 +89,9 @@ def test_publish__a_batch_of_records__produces_each_record_once_keyed_by_serial_
     delivery_context = MagicMock()
     report_delivery = delivery_context.return_value.__enter__.return_value
 
-    NetworkEventsPublisher(producer, TOPIC, delivery_context=delivery_context).publish(
-        [matched_record, unmatched_record]
-    )
+    NetworkEventsPublisher(
+        lambda: producer, TOPIC, delivery_context=delivery_context
+    ).publish([matched_record, unmatched_record])
 
     assert producer.produce.call_args_list == [
         call(
@@ -108,31 +109,35 @@ def test_publish__a_batch_of_records__produces_each_record_once_keyed_by_serial_
     ]
 
 
-def test_publish__a_batch_of_records__produces_and_flushes_once_inside_one_delivery_context() -> (
+def test_publish__a_batch_of_records__builds_produces_and_flushes_inside_one_delivery_context() -> (
     None
 ):
     """Checks the order of calls across two mocks, not just that each was called.
 
-    `attach_mock` makes the producer and the delivery context children of
-    `call_stack_spy`, so every call to either, including the context's
-    `__enter__` and `__exit__`, lands in one ordered `mock_calls` list.
-    Comparing that list shows each record is produced, and the batch flushed,
-    after the context is entered and before it is left.
+    `attach_mock` makes the producer factory, the producer and the delivery
+    context children of `call_stack_spy`, so every call to any of them,
+    including the context's `__enter__` and `__exit__`, lands in one ordered
+    `mock_calls` list. Comparing that list shows the producer is built, each
+    record produced and the batch flushed after the context is entered and
+    before it is left.
     """
     call_stack_spy = Mock()
     producer = Mock()
+    producer_factory = Mock(return_value=producer)
     delivery_context = MagicMock()
+    call_stack_spy.attach_mock(producer_factory, "producer_factory")
     call_stack_spy.attach_mock(producer, "producer")
     call_stack_spy.attach_mock(delivery_context, "delivery_context")
     report_delivery = delivery_context.return_value.__enter__.return_value
 
-    NetworkEventsPublisher(producer, TOPIC, delivery_context=delivery_context).publish(
-        [_record("SIM-1-00001"), _record("SIM-1-00002")]
-    )
+    NetworkEventsPublisher(
+        producer_factory, TOPIC, delivery_context=delivery_context
+    ).publish([_record("SIM-1-00001"), _record("SIM-1-00002")])
 
     assert call_stack_spy.mock_calls == [
         call.delivery_context("network-events", 2),
         call.delivery_context().__enter__(),
+        call.producer_factory(),
         call.producer.produce(
             "network-events",
             key="SIM-1-00001",
@@ -164,20 +169,20 @@ def test_publish__the_delivery_context_raises_on_exit__raises_that_error() -> No
     assert raised.value is failure
 
 
-def test_publish__an_empty_batch__produces_nothing_and_opens_no_context() -> None:
-    producer = Mock()
+def test_publish__an_empty_batch__builds_no_producer_and_opens_no_context() -> None:
+    producer_factory = Mock()
     delivery_context = MagicMock()
 
-    NetworkEventsPublisher(producer, TOPIC, delivery_context=delivery_context).publish(
-        []
-    )
+    NetworkEventsPublisher(
+        producer_factory, TOPIC, delivery_context=delivery_context
+    ).publish([])
 
-    assert (producer.mock_calls, delivery_context.mock_calls) == ([], [])
+    assert (producer_factory.mock_calls, delivery_context.mock_calls) == ([], [])
 
 
 def test_publish__default_context_and_a_producer_that_never_reports__raises() -> None:
     producer = Mock()
-    publisher = NetworkEventsPublisher(producer, TOPIC)
+    publisher = NetworkEventsPublisher(lambda: producer, TOPIC)
 
     with pytest.raises(NetworkEventsPublishError) as raised:
         publisher.publish([_record("SIM-1-00001"), _record("SIM-1-00002")])
@@ -188,6 +193,26 @@ def test_publish__default_context_and_a_producer_that_never_reports__raises() ->
         record_count=2,
         cause="2 message(s) were still waiting to be sent when the flush timed out, "
         "so the broker never reported on them",
+    )
+
+
+def test_publish__default_context_and_a_producer_that_cannot_be_built__raises_publish_error() -> (
+    None
+):
+    failure = Exception("cannot build producer")
+    publisher = NetworkEventsPublisher(Mock(side_effect=failure), TOPIC)
+
+    with pytest.raises(NetworkEventsPublishError) as raised:
+        publisher.publish([_record("SIM-1-00001"), _record("SIM-1-00002")])
+
+    assert (raised.value, raised.value.__cause__) == (
+        NetworkEventsPublishError(
+            topic="network-events",
+            failed_count=2,
+            record_count=2,
+            cause="publishing stopped on Exception: cannot build producer",
+        ),
+        failure,
     )
 
 
@@ -246,12 +271,31 @@ def test_batch_delivery_context__records_get_no_delivery_report__raises_naming_t
     )
 
 
-def test_batch_delivery_context__the_block_raises__propagates_that_error_unchecked() -> (
+def test_batch_delivery_context__the_block_raises__raises_publish_error_from_it() -> None:
+    failure = BufferError("Local: Queue full")
+
+    with pytest.raises(NetworkEventsPublishError) as raised:
+        with BatchDeliveryContext(TOPIC, 3) as report_delivery:
+            report_delivery(error=None, message=None)
+            raise failure
+
+    assert (raised.value, raised.value.__cause__) == (
+        NetworkEventsPublishError(
+            topic="network-events",
+            failed_count=2,
+            record_count=3,
+            cause="publishing stopped on BufferError: Local: Queue full",
+        ),
+        failure,
+    )
+
+
+def test_batch_delivery_context__the_block_is_interrupted__lets_the_interrupt_through() -> (
     None
 ):
-    with pytest.raises(BufferError):
+    with pytest.raises(KeyboardInterrupt):
         with BatchDeliveryContext(TOPIC, 2):
-            raise BufferError("Local: Queue full")
+            raise KeyboardInterrupt
 
 
 def test_producer_config__a_bootstrap_server__asks_for_all_acks_idempotence_and_a_message_timeout() -> (
@@ -265,26 +309,42 @@ def test_producer_config__a_bootstrap_server__asks_for_all_acks_idempotence_and_
     }
 
 
-def test_with_kafka_producer__a_bootstrap_server__builds_a_kafka_producer_with_the_publisher_config(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    built_with: list[dict[str, object]] = []
+@pytest.fixture
+def built_with(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """The config of each producer built, through a real producer subclass,
+    because a real producer does not expose its config."""
+    configs: list[dict[str, object]] = []
 
-    class SpyProducer(confluent_kafka.Producer):
-        """The real producer, which does not expose its config, recording it."""
-
+    class SpyProducer(KafkaProducer):
         def __init__(self, config: dict[str, object]) -> None:
-            built_with.append(config)
+            configs.append(config)
             super().__init__(config)
 
     monkeypatch.setattr(confluent_kafka, "Producer", SpyProducer)
+    return configs
 
+
+def test_with_kafka_producer__a_bootstrap_server__builds_no_producer_until_publishing(
+    built_with: list[dict[str, object]],
+) -> None:
+    NetworkEventsPublisher.with_kafka_producer(
+        bootstrap_servers="kafka.test:9093", topic=TOPIC
+    )
+
+    assert built_with == []
+
+
+def test_with_kafka_producer__a_bootstrap_server__builds_a_kafka_producer_with_the_publisher_config(
+    built_with: list[dict[str, object]],
+) -> None:
     publisher = NetworkEventsPublisher.with_kafka_producer(
         bootstrap_servers="kafka.test:9093", topic=TOPIC
     )
 
-    assert (type(publisher._producer), built_with) == (
-        SpyProducer,
+    producer = publisher._producer_factory()
+
+    assert (isinstance(producer, KafkaProducer), built_with) == (
+        True,
         [
             {
                 "bootstrap.servers": "kafka.test:9093",

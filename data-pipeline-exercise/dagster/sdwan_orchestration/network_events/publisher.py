@@ -74,12 +74,17 @@ class Producer(Protocol):
     def flush(self, timeout: float) -> int: ...
 
 
+ProducerFactory = Callable[[], Producer]
+
+
 class BatchDeliveryContext:
     """Raises on exit unless every record of the batch was acknowledged.
 
     Flush inside the block: `confluent_kafka` runs the delivery callbacks
     during the flush. A record with no report counts as failed, so a block
-    that times out or forgets to flush fails rather than passes.
+    that times out or forgets to flush fails rather than passes. An exception
+    raised in the block is re-raised as `NetworkEventsPublishError`, chained to
+    it, since which records reached Kafka can no longer be known.
     """
 
     def __init__(self, topic: str, record_count: int) -> None:
@@ -105,16 +110,18 @@ class BatchDeliveryContext:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        if exc_type is not None:
+        if exc is not None and not isinstance(exc, Exception):
             return
         failed_count = self._record_count - self._acknowledged
-        if failed_count == 0:
+        if exc is None and failed_count == 0:
             return
         raise NetworkEventsPublishError(
-            self._topic, failed_count, self._record_count, self._first_failure()
-        )
+            self._topic, failed_count, self._record_count, self._first_failure(exc)
+        ) from exc
 
-    def _first_failure(self) -> str:
+    def _first_failure(self, exc: BaseException | None) -> str:
+        if exc is not None:
+            return f"publishing stopped on {type(exc).__name__}: {exc}"
         if self._errors:
             return f"the first error was {self._errors[0]}"
         unreported = self._record_count - self._acknowledged
@@ -131,11 +138,11 @@ DeliveryContextFactory = Callable[[str, int], AbstractContextManager[DeliveryRep
 class NetworkEventsPublisher:
     def __init__(
         self,
-        producer: Producer,
+        producer_factory: ProducerFactory,
         topic: str,
         delivery_context: DeliveryContextFactory = BatchDeliveryContext,
     ) -> None:
-        self._producer = producer
+        self._producer_factory = producer_factory
         self._topic = topic
         self._delivery_context = delivery_context
 
@@ -145,17 +152,21 @@ class NetworkEventsPublisher:
         bootstrap_servers: str,
         topic: str,
     ) -> NetworkEventsPublisher:
-        return cls(confluent_kafka.Producer(producer_config(bootstrap_servers)), topic)
+        return cls(
+            lambda: confluent_kafka.Producer(producer_config(bootstrap_servers)),
+            topic,
+        )
 
     def publish(self, records: list[NetworkEventRecord]) -> None:
         if not records:
             return
         with self._delivery_context(self._topic, len(records)) as report_delivery:
+            producer = self._producer_factory()
             for record in records:
-                self._producer.produce(
+                producer.produce(
                     self._topic,
                     key=record["serialNumber"],
                     value=json.dumps(record),
                     on_delivery=report_delivery,
                 )
-            self._producer.flush(FLUSH_TIMEOUT_SECONDS)
+            producer.flush(FLUSH_TIMEOUT_SECONDS)
