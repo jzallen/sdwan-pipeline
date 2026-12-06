@@ -20,7 +20,7 @@ fallback status -- `models.UndeclaredVendorState` says which device and value.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 
 from sdwan_orchestration.network_events.models import NetworkEdge, NetworkLink
 from sdwan_orchestration.network_events.record import (
@@ -39,11 +39,19 @@ from sdwan_orchestration.vendor_api.schemas import (
 
 
 class NetworkLinksBuilder:
-    """The published links of one device, each with its company circuit."""
+    """The published links of one device, each with its company circuit.
+
+    A link finds its circuit by interface in the matched inventory row. An
+    unmatched device, or an interface the row does not list, leaves
+    `circuitId` and `carrier` null.
+    """
 
     def __init__(self, edge: NetworkEdge, company_device: CompanyDevice | None) -> None:
         self._edge = edge
-        self._circuits = _circuits_by_interface(company_device)
+        self._circuits: dict[str, CompanyLink] = {
+            circuit["interface"]: circuit
+            for circuit in (company_device["links"] if company_device else [])
+        }
 
     def serialize(self) -> list[NetworkEventLink]:
         """One published link per link the device reports, in vendor order.
@@ -108,17 +116,6 @@ class NetworkEventGenerator:
             "company": _company(company_device),
             "runId": self._run_id,
         }
-
-
-def _circuits_by_interface(
-    company_device: CompanyDevice | None,
-) -> Mapping[str, CompanyLink]:
-    """The matched row's links by interface, which is how a published link
-    finds its circuit. An unmatched device, or an interface the row does not
-    list, leaves `circuitId` and `carrier` null."""
-    if company_device is None:
-        return {}
-    return {circuit["interface"]: circuit for circuit in company_device["links"]}
 
 
 def _company(company_device: CompanyDevice | None) -> Company | None:
