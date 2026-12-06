@@ -150,14 +150,14 @@ def test_publish__a_batch_of_records__produces_and_flushes_once_inside_one_deliv
 
 
 def test_publish__the_delivery_context_raises_on_exit__raises_that_error() -> None:
-    failure = RuntimeError("delivery failed")
+    failure = Exception("delivery failed")
     delivery_context = MagicMock()
     delivery_context.return_value.__exit__.side_effect = failure
     publisher = NetworkEventsPublisher(
         Mock(), TOPIC, delivery_context=delivery_context
     )
 
-    with pytest.raises(RuntimeError) as raised:
+    with pytest.raises(Exception) as raised:
         publisher.publish([_record("SIM-1-00001"), _record("SIM-1-00002")])
 
     assert raised.value is failure
