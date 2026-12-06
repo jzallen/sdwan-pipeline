@@ -213,7 +213,4 @@ class NetworkEventsPublisher:
                     value=json.dumps(record),
                     on_delivery=report_delivery,
                 )
-            # The count of still-queued messages flush() returns is not
-            # needed: a message it leaves queued never reported, so
-            # BatchDeliveryContext already counts it as failed.
             self._producer.flush(FLUSH_TIMEOUT_SECONDS)
