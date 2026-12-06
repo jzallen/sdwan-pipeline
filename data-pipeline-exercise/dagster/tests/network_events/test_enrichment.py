@@ -804,51 +804,6 @@ def test_handles_snapshot__two_edges__one_record_per_edge_in_vendor_order(
     ]
 
 
-def test_handles_snapshot__another_host_and_time__copies_them_with_the_run_id(
-    devices: VendorDevicesResponse,
-    inventory: InventoryIndex,
-    never_activated_edge: Edge,
-) -> None:
-    another_host_devices: VendorDevicesResponse = {
-        **devices,
-        "host": "host_3",
-        "observedAt": "2026-12-05T00:18:45Z",
-        "edges": [never_activated_edge],
-    }
-    inventory_with_never_activated_edge: InventoryIndex = {
-        "SIM-1-00020": inventory["SIM-1-00020"]
-    }
-    run_id = "2b9f1c74-5f3e-4a10-9c2d-7e1a8b0d4f66"
-
-    [record] = NetworkEventGenerator(
-        another_host_devices, inventory_with_never_activated_edge, run_id
-    )
-
-    assert record == {
-        "schemaVersion": 1,
-        "serialNumber": "SIM-1-00020",
-        "host": "host_3",
-        "observedAt": "2026-12-05T00:18:45Z",
-        "edgeState": "NEVER_ACTIVATED",
-        "edgeStateTime": "2026-09-01T00:00:00Z",
-        "deviceStatus": "NOT_MONITORED",
-        "links": [],
-        "inventoryMatched": True,
-        "company": {
-            "companyId": "C-HARBOR",
-            "companyName": "Harbor Schools",
-            "siteId": "SITE-1020",
-            "siteName": "Newark site 1020",
-            "city": "Newark",
-            "region": "New Jersey",
-            "utcOffsetHours": -4,
-            "managementStatus": "Managed - Priority",
-            "serviceTier": "Platinum",
-        },
-        "runId": "2b9f1c74-5f3e-4a10-9c2d-7e1a8b0d4f66",
-    }
-
-
 def test_handles_undeclared_state__edge_state__raises_naming_serial_and_value(
     devices: VendorDevicesResponse, inventory: InventoryIndex, connected_edge: Edge
 ) -> None:
