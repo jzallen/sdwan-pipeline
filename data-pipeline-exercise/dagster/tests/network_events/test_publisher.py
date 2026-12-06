@@ -110,18 +110,26 @@ def test_publish__a_batch_of_records__produces_each_record_once_keyed_by_serial_
 def test_publish__a_batch_of_records__produces_and_flushes_once_inside_one_delivery_context() -> (
     None
 ):
-    calls = Mock()
+    """Checks the order of calls across two mocks, not just that each was called.
+
+    `attach_mock` makes the producer and the delivery context children of
+    `call_stack_spy`, so every call to either, including the context's
+    `__enter__` and `__exit__`, lands in one ordered `mock_calls` list.
+    Comparing that list shows each record is produced, and the batch flushed,
+    after the context is entered and before it is left.
+    """
+    call_stack_spy = Mock()
     producer = Mock()
     delivery_context = MagicMock()
-    calls.attach_mock(producer, "producer")
-    calls.attach_mock(delivery_context, "delivery_context")
+    call_stack_spy.attach_mock(producer, "producer")
+    call_stack_spy.attach_mock(delivery_context, "delivery_context")
     report_delivery = delivery_context.return_value.__enter__.return_value
 
     NetworkEventsPublisher(producer, TOPIC, delivery_context=delivery_context).publish(
         [_record("SIM-1-00001"), _record("SIM-1-00002")]
     )
 
-    assert calls.mock_calls == [
+    assert call_stack_spy.mock_calls == [
         call.delivery_context("network-events", 2),
         call.delivery_context().__enter__(),
         call.producer.produce(
@@ -160,13 +168,13 @@ def test_publish__the_delivery_context_raises_on_exit__raises_that_error() -> No
 def test_publish__the_local_queue_fills_up__hands_the_error_to_the_context_without_flushing() -> (
     None
 ):
-    calls = Mock()
+    call_stack_spy = Mock()
     producer = Mock()
     producer.produce.side_effect = BufferError("Local: Queue full")
     delivery_context = MagicMock()
     delivery_context.return_value.__exit__.return_value = False
-    calls.attach_mock(producer, "producer")
-    calls.attach_mock(delivery_context, "delivery_context")
+    call_stack_spy.attach_mock(producer, "producer")
+    call_stack_spy.attach_mock(delivery_context, "delivery_context")
     report_delivery = delivery_context.return_value.__enter__.return_value
 
     with pytest.raises(BufferError):
@@ -174,7 +182,7 @@ def test_publish__the_local_queue_fills_up__hands_the_error_to_the_context_witho
             producer, TOPIC, delivery_context=delivery_context
         ).publish([_record("SIM-1-00001"), _record("SIM-1-00002")])
 
-    assert calls.mock_calls == [
+    assert call_stack_spy.mock_calls == [
         call.delivery_context("network-events", 2),
         call.delivery_context().__enter__(),
         call.producer.produce(
