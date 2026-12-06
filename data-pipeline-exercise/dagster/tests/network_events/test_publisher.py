@@ -144,14 +144,16 @@ def test_producer_config__a_bootstrap_server__asks_for_all_acks_idempotence_and_
     }
 
 
-def test_over_kafka__a_bootstrap_server__builds_its_producer_from_that_config() -> None:
+def test_with_kafka_producer__a_bootstrap_server__builds_its_producer_from_that_config() -> (
+    None
+):
     configs: list[dict[str, object]] = []
 
     def producer_factory(config: dict[str, object]) -> FakeProducer:
         configs.append(config)
         return FakeProducer()
 
-    NetworkEventsPublisher.over_kafka(
+    NetworkEventsPublisher.with_kafka_producer(
         bootstrap_servers="kafka.test:9093",
         topic=TOPIC,
         producer_factory=producer_factory,

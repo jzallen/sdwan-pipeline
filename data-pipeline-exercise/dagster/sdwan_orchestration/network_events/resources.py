@@ -21,7 +21,7 @@ class NetworkEventsPublisherResource(dg.ConfigurableResource):
         self._publisher().publish(records)
 
     def _publisher(self) -> NetworkEventsPublisher:
-        return NetworkEventsPublisher.over_kafka(
+        return NetworkEventsPublisher.with_kafka_producer(
             bootstrap_servers=self.bootstrap_servers,
             topic=self.topic,
         )

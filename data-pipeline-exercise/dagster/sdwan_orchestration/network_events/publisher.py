@@ -119,7 +119,7 @@ class NetworkEventsPublisher:
         self._topic = topic
 
     @classmethod
-    def over_kafka(
+    def with_kafka_producer(
         cls,
         bootstrap_servers: str,
         topic: str,
