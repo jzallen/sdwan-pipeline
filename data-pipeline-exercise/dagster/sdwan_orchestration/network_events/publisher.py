@@ -21,6 +21,8 @@ builds the real one from a bootstrap server list.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Protocol
 
 import confluent_kafka
@@ -104,54 +106,6 @@ class ProducerFactory(Protocol):
     def __call__(self, config: dict[str, object]) -> Producer: ...
 
 
-class BatchDelivery:
-    """What Kafka answered for the records of one batch.
-
-    Two things leave a record unacknowledged, and both count as failures: a
-    delivery report carrying an error, and a message still queued when the
-    flush timeout ran out, whose report never arrived at all. Kafka reports
-    every message exactly once, and `MESSAGE_TIMEOUT_SECONDS` makes that
-    report arrive inside the flush, so the second case is a safety net: it
-    only counts if the producer misses its own message timeout.
-    """
-
-    def __init__(self) -> None:
-        self._errors: list[confluent_kafka.KafkaError] = []
-        self._still_queued = 0
-
-    def report_delivery(
-        self, error: confluent_kafka.KafkaError | None, message: object
-    ) -> None:
-        """One delivery report, as `on_delivery` receives it. `message` is the
-        message Kafka reports on; this publisher reads nothing from it, because
-        the error already names what failed and the batch fails as a whole."""
-        if error is None:
-            return
-        self._errors.append(error)
-
-    def leave_undelivered(self, still_queued: int) -> None:
-        """What `flush()` returned: the messages whose reports never came."""
-        self._still_queued = still_queued
-
-    def demand_every_record(self, topic: str, record_count: int) -> None:
-        """Passes when every record of the batch was acknowledged, and raises
-        `NetworkEventsPublishError` naming the first failure otherwise."""
-        failed_count = len(self._errors) + self._still_queued
-        if failed_count == 0:
-            return
-        raise NetworkEventsPublishError(
-            topic, failed_count, record_count, self._first_failure()
-        )
-
-    def _first_failure(self) -> str:
-        if self._errors:
-            return f"the first error was {self._errors[0]}"
-        return (
-            f"{self._still_queued} message(s) were still waiting to be sent when "
-            "the flush timed out, so the broker never reported on them"
-        )
-
-
 class NetworkEventsPublisher:
     """Publishes finished records to one topic over one producer.
 
@@ -189,16 +143,55 @@ class NetworkEventsPublisher:
         """
         if not records:
             return
-        delivery = BatchDelivery()
-        for record in records:
-            self._produce(record, delivery)
-        delivery.leave_undelivered(self._producer.flush(FLUSH_TIMEOUT_SECONDS))
-        delivery.demand_every_record(self._topic, len(records))
+        with self._confirmed_batch(len(records)) as report_delivery:
+            for record in records:
+                self._producer.produce(
+                    self._topic,
+                    key=record["serialNumber"],
+                    value=json.dumps(record),
+                    on_delivery=report_delivery,
+                )
 
-    def _produce(self, record: NetworkEventRecord, delivery: BatchDelivery) -> None:
-        self._producer.produce(
-            self._topic,
-            key=record["serialNumber"],
-            value=json.dumps(record),
-            on_delivery=delivery.report_delivery,
+    @contextmanager
+    def _confirmed_batch(self, record_count: int) -> Iterator[DeliveryReport]:
+        """The delivery report callback for one batch, checked on exit.
+
+        The callback only records the errors Kafka reports. Leaving the block
+        flushes the batch once, which is when `confluent_kafka` runs the
+        callbacks, then raises `NetworkEventsPublishError` if any record was
+        not acknowledged. If the block itself raises, that error propagates
+        and nothing is flushed or checked.
+
+        Two things leave a record unacknowledged: a delivery report carrying
+        an error, and a message still queued when the flush timeout ran out,
+        whose report never arrived. Kafka reports every message exactly once,
+        and `MESSAGE_TIMEOUT_SECONDS` makes that report arrive inside the
+        flush, so the second case is a safety net: it only counts if the
+        producer misses its own message timeout.
+        """
+        errors: list[confluent_kafka.KafkaError] = []
+
+        def report_delivery(
+            error: confluent_kafka.KafkaError | None, message: object
+        ) -> None:
+            # `message` is part of Kafka's callback signature. Nothing reads
+            # it: the error names what failed, and the batch fails as a whole.
+            if error is not None:
+                errors.append(error)
+
+        yield report_delivery
+
+        still_queued = self._producer.flush(FLUSH_TIMEOUT_SECONDS)
+        failed_count = len(errors) + still_queued
+        if failed_count == 0:
+            return
+        if errors:
+            cause = f"the first error was {errors[0]}"
+        else:
+            cause = (
+                f"{still_queued} message(s) were still waiting to be sent when "
+                "the flush timed out, so the broker never reported on them"
+            )
+        raise NetworkEventsPublishError(
+            self._topic, failed_count, record_count, cause
         )
