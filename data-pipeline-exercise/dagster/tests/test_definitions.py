@@ -1,18 +1,23 @@
 """What the code location registers once every package is merged in.
 
-The vendor API brings its resource and the inventory brings its asset and
-daily schedule. The code location itself adds the automation condition sensor,
-running, which Dagster would otherwise leave stopped.
+The vendor API brings its resource, the network events bring their publisher
+resource, and the inventory brings its asset and daily schedule. The code
+location itself adds the automation condition sensor, running, which Dagster
+would otherwise leave stopped.
 """
 
 import dagster as dg
 
 from sdwan_orchestration.definitions import defs
+from sdwan_orchestration.network_events.resources import NetworkEventsPublisherResource
 from sdwan_orchestration.vendor_api.resource import VendorApiResource
 
 
-def test_definitions__loaded__registers_the_default_vendor_api_resource() -> None:
-    assert defs.resources == {"vendor_api": VendorApiResource()}
+def test_definitions__loaded__registers_the_default_resource_of_each_package() -> None:
+    assert defs.resources == {
+        "vendor_api": VendorApiResource(),
+        "network_events_publisher": NetworkEventsPublisherResource(),
+    }
 
 
 def test_definitions__loaded__registers_the_company_inventory_asset() -> None:

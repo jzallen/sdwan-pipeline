@@ -17,6 +17,7 @@ import dagster as dg
 # Import the module, not its `defs`: Dagster refuses a module with two
 # `Definitions` at module scope.
 from sdwan_orchestration.inventory import definitions as inventory_definitions
+from sdwan_orchestration.network_events import definitions as network_events_definitions
 from sdwan_orchestration.vendor_api import definitions as vendor_api_definitions
 
 automation_condition_sensor = dg.AutomationConditionSensorDefinition(
@@ -28,5 +29,6 @@ automation_condition_sensor = dg.AutomationConditionSensorDefinition(
 defs = dg.Definitions.merge(
     vendor_api_definitions.defs,
     inventory_definitions.defs,
+    network_events_definitions.defs,
     dg.Definitions(sensors=[automation_condition_sensor]),
 )
