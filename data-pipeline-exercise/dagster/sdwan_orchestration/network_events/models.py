@@ -56,11 +56,11 @@ class UndeclaredVendorState(ValueError):
         declared: Iterable[str],
     ) -> None:
         super().__init__(
-            f"Device {serial_number} reports {field} {state!r}, which is not a "
-            f"state vendor_api.schemas declares: {', '.join(declared)}. No "
-            f"ADR-0001 status rule covers it, so this reading is not published "
-            f"rather than published with a guessed status. Add "
-            f"{state!r} to that Literal and give it a rule in "
+            f"Device {serial_number} reports {field} {state!r}, which no "
+            f"ADR-0001 status rule covers (rules exist for: "
+            f"{', '.join(declared)}), so this reading is not published rather "
+            f"than published with a guessed status. Declare {state!r} in "
+            f"vendor_api.schemas if it is missing there, and give it a rule in "
             f"network_events.models, or ask the vendor why {field} is "
             f"{state!r}."
         )

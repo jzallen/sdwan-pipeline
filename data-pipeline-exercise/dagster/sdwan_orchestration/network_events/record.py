@@ -9,7 +9,7 @@ A record carries two kinds of field. The raw vendor readings (`edgeState`,
 `edgeStateTime`, `links[].state`, `links[].lastActive`) travel through
 unchanged for audit, so they are typed with the vendor's own `EdgeState` and
 `LinkState`: this pipeline publishes a state the vendor contract declares or
-none at all, and `enrichment` refuses anything else. The derived
+none at all, and `network_events.models` refuses anything else. The derived
 `deviceStatus` and `linkStatus` are what a consumer opens and cancels
 incidents from, and are declared here because this contract, not the vendor,
 defines them.
