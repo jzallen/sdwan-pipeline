@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from types import TracebackType
 from typing import Protocol
 
@@ -77,16 +79,16 @@ class BatchDeliveryContext:
         self._acknowledged = 0
         self._errors: list[confluent_kafka.KafkaError] = []
 
-    def __enter__(self) -> DeliveryReport:
-        def report_delivery(
-            error: confluent_kafka.KafkaError | None, message: object
-        ) -> None:
-            if error is None:
-                self._acknowledged += 1
-            else:
-                self._errors.append(error)
+    def report_delivery(
+        self, error: confluent_kafka.KafkaError | None, message: object
+    ) -> None:
+        if error is None:
+            self._acknowledged += 1
+        else:
+            self._errors.append(error)
 
-        return report_delivery
+    def __enter__(self) -> DeliveryReport:
+        return self.report_delivery
 
     def __exit__(
         self,
@@ -113,26 +115,34 @@ class BatchDeliveryContext:
         )
 
 
+DeliveryContextFactory = Callable[[str, int], AbstractContextManager[DeliveryReport]]
+"""Builds the context for one batch from the topic and the record count."""
+
+
 class NetworkEventsPublisher:
-    def __init__(self, producer: Producer, topic: str) -> None:
+    def __init__(
+        self,
+        producer: Producer,
+        topic: str,
+        delivery_context: DeliveryContextFactory = BatchDeliveryContext,
+    ) -> None:
         self._producer = producer
         self._topic = topic
+        self._delivery_context = delivery_context
 
     @classmethod
     def with_kafka_producer(
         cls,
         bootstrap_servers: str,
         topic: str,
-        producer_factory: ProducerFactory | None = None,
+        producer_factory: ProducerFactory = confluent_kafka.Producer,
     ) -> NetworkEventsPublisher:
-        # Looked up at call time, not as the default, so a test can patch it.
-        factory = producer_factory or confluent_kafka.Producer
-        return cls(factory(producer_config(bootstrap_servers)), topic)
+        return cls(producer_factory(producer_config(bootstrap_servers)), topic)
 
     def publish(self, records: list[NetworkEventRecord]) -> None:
         if not records:
             return
-        with BatchDeliveryContext(self._topic, len(records)) as report_delivery:
+        with self._delivery_context(self._topic, len(records)) as report_delivery:
             for record in records:
                 self._producer.produce(
                     self._topic,

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+from unittest.mock import Mock, call
 
 import pytest
 from confluent_kafka import KafkaError
 
 from sdwan_orchestration.network_events.publisher import (
-    FLUSH_TIMEOUT_SECONDS,
+    BatchDeliveryContext,
     NetworkEventsPublisher,
     NetworkEventsPublishError,
     producer_config,
@@ -14,47 +15,6 @@ from sdwan_orchestration.network_events.publisher import (
 from sdwan_orchestration.network_events.schemas import NetworkEventRecord
 
 TOPIC = "network-events"
-
-
-class FakeProducer:
-    """Reports deliveries during `flush`, as the real producer does.
-
-    `undelivered` messages are left queued with no report, as on a flush
-    timeout; `full_queue_after` makes `produce` raise `BufferError`.
-    """
-
-    def __init__(
-        self,
-        failing_keys: tuple[str, ...] = (),
-        undelivered: int = 0,
-        full_queue_after: int | None = None,
-    ) -> None:
-        self.produced: list[tuple[str, str, str]] = []
-        self.flushes: list[float] = []
-        self._failing_keys = set(failing_keys)
-        self._undelivered = undelivered
-        self._full_queue_after = full_queue_after
-        self._pending: list[tuple[str, object]] = []
-
-    def produce(self, topic: str, *, key: str, value: str, on_delivery: object) -> None:
-        if len(self.produced) == self._full_queue_after:
-            raise BufferError("Local: Queue full")
-        self.produced.append((topic, key, value))
-        self._pending.append((key, on_delivery))
-
-    def flush(self, timeout: float) -> int:
-        self.flushes.append(timeout)
-        still_queued = min(self._undelivered, len(self._pending))
-        sent = self._pending[: len(self._pending) - still_queued]
-        self._pending = []
-        for key, on_delivery in sent:
-            on_delivery(self._delivery_error(key), f"message for {key}")
-        return still_queued
-
-    def _delivery_error(self, key: str) -> KafkaError | None:
-        if key in self._failing_keys:
-            return KafkaError(KafkaError._MSG_TIMED_OUT)
-        return None
 
 
 def _record(serial_number: str) -> NetworkEventRecord:
@@ -121,16 +81,137 @@ def test_publish__a_batch_of_records__produces_each_record_once_keyed_by_serial_
         "company": None,
         "runId": "11111111-1111-4111-8111-111111111111",
     }
-    producer = FakeProducer()
+    producer = Mock()
+    context = BatchDeliveryContext(TOPIC, 2)
+    context.report_delivery(None, None)
+    context.report_delivery(None, None)
 
-    NetworkEventsPublisher(producer, TOPIC).publish([matched_record, unmatched_record])
+    NetworkEventsPublisher(
+        producer, TOPIC, delivery_context=lambda topic, record_count: context
+    ).publish([matched_record, unmatched_record])
 
-    assert [
-        (topic, key, json.loads(value)) for topic, key, value in producer.produced
-    ] == [
-        ("network-events", "SIM-1-00021", matched_record),
-        ("network-events", "SIM-1-00099", unmatched_record),
+    assert producer.produce.call_args_list == [
+        call(
+            "network-events",
+            key="SIM-1-00021",
+            value=json.dumps(matched_record),
+            on_delivery=context.report_delivery,
+        ),
+        call(
+            "network-events",
+            key="SIM-1-00099",
+            value=json.dumps(unmatched_record),
+            on_delivery=context.report_delivery,
+        ),
     ]
+
+
+def test_publish__a_batch_of_records__opens_one_delivery_context_for_the_batch() -> None:
+    context = BatchDeliveryContext(TOPIC, 2)
+    context.report_delivery(None, None)
+    context.report_delivery(None, None)
+    delivery_context = Mock(return_value=context)
+
+    NetworkEventsPublisher(Mock(), TOPIC, delivery_context=delivery_context).publish(
+        [_record("SIM-1-00001"), _record("SIM-1-00002")]
+    )
+
+    assert delivery_context.call_args_list == [call("network-events", 2)]
+
+
+def test_publish__a_batch_of_records__flushes_once_for_the_whole_batch() -> None:
+    producer = Mock()
+    context = BatchDeliveryContext(TOPIC, 3)
+    for _ in range(3):
+        context.report_delivery(None, None)
+
+    NetworkEventsPublisher(
+        producer, TOPIC, delivery_context=lambda topic, record_count: context
+    ).publish([_record("SIM-1-00001"), _record("SIM-1-00002"), _record("SIM-1-00003")])
+
+    assert producer.flush.call_args_list == [call(30.0)]
+
+
+def test_publish__kafka_reports_a_failed_delivery__raises_naming_the_failed_count() -> (
+    None
+):
+    context = BatchDeliveryContext(TOPIC, 3)
+    context.report_delivery(None, None)
+    context.report_delivery(KafkaError(KafkaError._MSG_TIMED_OUT), None)
+    context.report_delivery(None, None)
+    publisher = NetworkEventsPublisher(
+        Mock(), TOPIC, delivery_context=lambda topic, record_count: context
+    )
+
+    with pytest.raises(NetworkEventsPublishError) as raised:
+        publisher.publish(
+            [_record("SIM-1-00001"), _record("SIM-1-00002"), _record("SIM-1-00003")]
+        )
+
+    error = raised.value
+    assert (error.topic, error.failed_count, error.record_count, error.cause) == (
+        "network-events",
+        1,
+        3,
+        'the first error was KafkaError{code=_MSG_TIMED_OUT,val=-192,str="Local: Message timed out"}',
+    )
+
+
+def test_publish__records_get_no_delivery_report__raises_naming_the_failed_count() -> (
+    None
+):
+    context = BatchDeliveryContext(TOPIC, 3)
+    context.report_delivery(None, None)
+    publisher = NetworkEventsPublisher(
+        Mock(), TOPIC, delivery_context=lambda topic, record_count: context
+    )
+
+    with pytest.raises(NetworkEventsPublishError) as raised:
+        publisher.publish(
+            [_record("SIM-1-00001"), _record("SIM-1-00002"), _record("SIM-1-00003")]
+        )
+
+    error = raised.value
+    assert (error.topic, error.failed_count, error.record_count, error.cause) == (
+        "network-events",
+        2,
+        3,
+        "2 message(s) were still waiting to be sent when the flush timed out, "
+        "so the broker never reported on them",
+    )
+
+
+def test_publish__default_context_and_a_producer_that_never_reports__raises() -> None:
+    publisher = NetworkEventsPublisher(Mock(), TOPIC)
+
+    with pytest.raises(NetworkEventsPublishError) as raised:
+        publisher.publish([_record("SIM-1-00001"), _record("SIM-1-00002")])
+
+    assert (raised.value.failed_count, raised.value.record_count) == (2, 2)
+
+
+def test_publish__the_local_queue_fills_up__raises_the_queue_error_without_flushing() -> (
+    None
+):
+    producer = Mock()
+    producer.produce.side_effect = BufferError("Local: Queue full")
+    publisher = NetworkEventsPublisher(producer, TOPIC)
+
+    with pytest.raises(BufferError):
+        publisher.publish([_record("SIM-1-00001"), _record("SIM-1-00002")])
+
+    assert producer.flush.call_args_list == []
+
+
+def test_publish__an_empty_batch__produces_nothing_and_raises_nothing() -> None:
+    producer = Mock()
+    delivery_context = Mock()
+
+    NetworkEventsPublisher(producer, TOPIC, delivery_context=delivery_context).publish(
+        []
+    )
+
+    assert (producer.mock_calls, delivery_context.mock_calls) == ([], [])
 
 
 def test_producer_config__a_bootstrap_server__asks_for_all_acks_idempotence_and_a_message_timeout() -> (
@@ -147,11 +228,7 @@ def test_producer_config__a_bootstrap_server__asks_for_all_acks_idempotence_and_
 def test_with_kafka_producer__a_bootstrap_server__builds_its_producer_from_that_config() -> (
     None
 ):
-    configs: list[dict[str, object]] = []
-
-    def producer_factory(config: dict[str, object]) -> FakeProducer:
-        configs.append(config)
-        return FakeProducer()
+    producer_factory = Mock()
 
     NetworkEventsPublisher.with_kafka_producer(
         bootstrap_servers="kafka.test:9093",
@@ -159,81 +236,13 @@ def test_with_kafka_producer__a_bootstrap_server__builds_its_producer_from_that_
         producer_factory=producer_factory,
     )
 
-    assert configs == [
-        {
-            "bootstrap.servers": "kafka.test:9093",
-            "acks": "all",
-            "enable.idempotence": True,
-            "message.timeout.ms": 25000,
-        }
+    assert producer_factory.call_args_list == [
+        call(
+            {
+                "bootstrap.servers": "kafka.test:9093",
+                "acks": "all",
+                "enable.idempotence": True,
+                "message.timeout.ms": 25000,
+            }
+        )
     ]
-
-
-def test_publish__a_batch_of_records__flushes_once_for_the_whole_batch() -> None:
-    producer = FakeProducer()
-
-    NetworkEventsPublisher(producer, TOPIC).publish(
-        [_record("SIM-1-00001"), _record("SIM-1-00002"), _record("SIM-1-00003")]
-    )
-
-    assert producer.flushes == [FLUSH_TIMEOUT_SECONDS]
-
-
-def test_publish__kafka_reports_a_failed_delivery__raises_naming_the_failed_count() -> (
-    None
-):
-    producer = FakeProducer(failing_keys=("SIM-1-00002",))
-
-    with pytest.raises(NetworkEventsPublishError) as raised:
-        NetworkEventsPublisher(producer, TOPIC).publish(
-            [_record("SIM-1-00001"), _record("SIM-1-00002"), _record("SIM-1-00003")]
-        )
-
-    error = raised.value
-    assert (error.topic, error.failed_count, error.record_count, error.cause) == (
-        "network-events",
-        1,
-        3,
-        'the first error was KafkaError{code=_MSG_TIMED_OUT,val=-192,str="Local: Message timed out"}',
-    )
-
-
-def test_publish__flush_leaves_messages_undelivered__raises_naming_the_failed_count() -> (
-    None
-):
-    producer = FakeProducer(undelivered=2)
-
-    with pytest.raises(NetworkEventsPublishError) as raised:
-        NetworkEventsPublisher(producer, TOPIC).publish(
-            [_record("SIM-1-00001"), _record("SIM-1-00002"), _record("SIM-1-00003")]
-        )
-
-    error = raised.value
-    assert (error.topic, error.failed_count, error.record_count, error.cause) == (
-        "network-events",
-        2,
-        3,
-        "2 message(s) were still waiting to be sent when the flush timed out, "
-        "so the broker never reported on them",
-    )
-
-
-def test_publish__an_empty_batch__produces_nothing_and_raises_nothing() -> None:
-    producer = FakeProducer()
-
-    NetworkEventsPublisher(producer, TOPIC).publish([])
-
-    assert (producer.produced, producer.flushes) == ([], [])
-
-
-def test_publish__the_local_queue_fills_up__raises_the_queue_error_without_flushing() -> (
-    None
-):
-    producer = FakeProducer(full_queue_after=1)
-
-    with pytest.raises(BufferError):
-        NetworkEventsPublisher(producer, TOPIC).publish(
-            [_record("SIM-1-00001"), _record("SIM-1-00002")]
-        )
-
-    assert producer.flushes == []

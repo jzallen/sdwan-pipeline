@@ -1,41 +1,12 @@
 from __future__ import annotations
 
-import confluent_kafka
+from unittest.mock import Mock, call
+
 import pytest
 
+from sdwan_orchestration.network_events import resources
 from sdwan_orchestration.network_events.resources import NetworkEventsPublisherResource
 from sdwan_orchestration.network_events.schemas import NetworkEventRecord
-
-
-class RecordingProducer:
-    def __init__(self, config: dict[str, object]) -> None:
-        self.config = config
-        self.produced: list[tuple[str, str]] = []
-        self._pending: list[object] = []
-
-    def produce(self, topic: str, *, key: str, value: str, on_delivery: object) -> None:
-        self.produced.append((topic, key))
-        self._pending.append(on_delivery)
-
-    def flush(self, timeout: float) -> int:
-        for on_delivery in self._pending:
-            on_delivery(None, None)
-        self._pending = []
-        return 0
-
-
-@pytest.fixture
-def producers(monkeypatch: pytest.MonkeyPatch) -> list[RecordingProducer]:
-    built: list[RecordingProducer] = []
-
-    def build(config: dict[str, object]) -> RecordingProducer:
-        producer = RecordingProducer(config)
-        built.append(producer)
-        return producer
-
-    monkeypatch.setattr(confluent_kafka, "Producer", build)
-    return built
-
 
 RECORD: NetworkEventRecord = {
     "schemaVersion": 1,
@@ -52,29 +23,29 @@ RECORD: NetworkEventRecord = {
 }
 
 
-def test_publish__configured_bootstrap_and_topic__produces_there_with_those_settings(
-    producers: list[RecordingProducer],
+@pytest.fixture
+def publisher_class(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    publisher_class = Mock()
+    monkeypatch.setattr(resources, "NetworkEventsPublisher", publisher_class)
+    return publisher_class
+
+
+def test_publish__configured_bootstrap_and_topic__publishes_through_a_publisher_built_with_them(
+    publisher_class: Mock,
 ) -> None:
     NetworkEventsPublisherResource(
         bootstrap_servers="kafka.test:9093", topic="network-events-test"
     ).publish([RECORD])
 
-    assert [(p.config, p.produced) for p in producers] == [
-        (
-            {
-                "bootstrap.servers": "kafka.test:9093",
-                "acks": "all",
-                "enable.idempotence": True,
-                "message.timeout.ms": 25000,
-            },
-            [("network-events-test", "SIM-1-00021")],
-        )
+    assert publisher_class.mock_calls == [
+        call.with_kafka_producer(
+            bootstrap_servers="kafka.test:9093", topic="network-events-test"
+        ),
+        call.with_kafka_producer().publish([RECORD]),
     ]
 
 
-def test_publish__an_empty_batch__builds_no_producer(
-    producers: list[RecordingProducer],
-) -> None:
+def test_publish__an_empty_batch__builds_no_publisher(publisher_class: Mock) -> None:
     NetworkEventsPublisherResource(bootstrap_servers="kafka.test:9093").publish([])
 
-    assert producers == []
+    assert publisher_class.mock_calls == []
