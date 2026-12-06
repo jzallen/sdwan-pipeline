@@ -86,11 +86,11 @@ def test_publish__a_batch_of_records__produces_each_record_once_keyed_by_serial_
         "runId": "11111111-1111-4111-8111-111111111111",
     }
     producer = Mock()
-    delivery_context = MagicMock()
-    report_delivery = delivery_context.return_value.__enter__.return_value
+    delivery_context_factory = MagicMock()
+    report_delivery = delivery_context_factory.return_value.__enter__.return_value
 
     NetworkEventsPublisher(
-        lambda: producer, TOPIC, delivery_context=delivery_context
+        lambda: producer, TOPIC, delivery_context_factory=delivery_context_factory
     ).publish([matched_record, unmatched_record])
 
     assert producer.produce.call_args_list == [
@@ -124,19 +124,19 @@ def test_publish__a_batch_of_records__builds_produces_and_flushes_inside_one_del
     call_stack_spy = Mock()
     producer = Mock()
     producer_factory = Mock(return_value=producer)
-    delivery_context = MagicMock()
+    delivery_context_factory = MagicMock()
     call_stack_spy.attach_mock(producer_factory, "producer_factory")
     call_stack_spy.attach_mock(producer, "producer")
-    call_stack_spy.attach_mock(delivery_context, "delivery_context")
-    report_delivery = delivery_context.return_value.__enter__.return_value
+    call_stack_spy.attach_mock(delivery_context_factory, "delivery_context_factory")
+    report_delivery = delivery_context_factory.return_value.__enter__.return_value
 
     NetworkEventsPublisher(
-        producer_factory, TOPIC, delivery_context=delivery_context
+        producer_factory, TOPIC, delivery_context_factory=delivery_context_factory
     ).publish([_record("SIM-1-00001"), _record("SIM-1-00002")])
 
     assert call_stack_spy.mock_calls == [
-        call.delivery_context("network-events", 2),
-        call.delivery_context().__enter__(),
+        call.delivery_context_factory("network-events", 2),
+        call.delivery_context_factory().__enter__(),
         call.producer_factory(),
         call.producer.produce(
             "network-events",
@@ -151,16 +151,16 @@ def test_publish__a_batch_of_records__builds_produces_and_flushes_inside_one_del
             on_delivery=report_delivery,
         ),
         call.producer.flush(30.0),
-        call.delivery_context().__exit__(None, None, None),
+        call.delivery_context_factory().__exit__(None, None, None),
     ]
 
 
 def test_publish__the_delivery_context_raises_on_exit__raises_that_error() -> None:
     failure = Exception("delivery failed")
-    delivery_context = MagicMock()
-    delivery_context.return_value.__exit__.side_effect = failure
+    delivery_context_factory = MagicMock()
+    delivery_context_factory.return_value.__exit__.side_effect = failure
     publisher = NetworkEventsPublisher(
-        Mock(), TOPIC, delivery_context=delivery_context
+        Mock(), TOPIC, delivery_context_factory=delivery_context_factory
     )
 
     with pytest.raises(Exception) as raised:
@@ -171,13 +171,13 @@ def test_publish__the_delivery_context_raises_on_exit__raises_that_error() -> No
 
 def test_publish__an_empty_batch__builds_no_producer_and_opens_no_context() -> None:
     producer_factory = Mock()
-    delivery_context = MagicMock()
+    delivery_context_factory = MagicMock()
 
     NetworkEventsPublisher(
-        producer_factory, TOPIC, delivery_context=delivery_context
+        producer_factory, TOPIC, delivery_context_factory=delivery_context_factory
     ).publish([])
 
-    assert (producer_factory.mock_calls, delivery_context.mock_calls) == ([], [])
+    assert (producer_factory.mock_calls, delivery_context_factory.mock_calls) == ([], [])
 
 
 def test_publish__default_context_and_a_producer_that_never_reports__raises() -> None:

@@ -146,11 +146,11 @@ class NetworkEventsPublisher:
         self,
         producer_factory: ProducerFactory,
         topic: str,
-        delivery_context: DeliveryContextFactory = BatchDeliveryContext,
+        delivery_context_factory: DeliveryContextFactory = BatchDeliveryContext,
     ) -> None:
         self._producer_factory = producer_factory
         self._topic = topic
-        self._delivery_context = delivery_context
+        self._delivery_context_factory = delivery_context_factory
 
     @classmethod
     def with_kafka_producer(
@@ -166,7 +166,8 @@ class NetworkEventsPublisher:
     def publish(self, records: list[NetworkEventRecord]) -> None:
         if not records:
             return
-        with self._delivery_context(self._topic, len(records)) as report_delivery:
+        delivery_context = self._delivery_context_factory(self._topic, len(records))
+        with delivery_context as report_delivery:
             producer = self._producer_factory()
             for record in records:
                 producer.produce(
