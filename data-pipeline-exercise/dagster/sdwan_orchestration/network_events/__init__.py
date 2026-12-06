@@ -1,6 +1,6 @@
 """The `network-events` records this pipeline publishes, and the rules behind them.
 
-Import from the submodule you need: `network_events.record` for the published
+Import from the submodule you need: `network_events.schemas` for the published
 shapes, `network_events.models` for the device and the link the status rules
 reason about, and `network_events.enrichment` for `NetworkEventGenerator`,
 which draws one record per edge of a vendor snapshot. All three are plain

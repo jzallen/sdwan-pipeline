@@ -3,7 +3,7 @@
 Plain objects over the decoded vendor JSON, so the pipeline is unit-testable
 without Dagster, `requests` or `confluent_kafka`. The status rules live on
 `network_events.models`; what is left here is the published shape of a reading:
-`network_events.record`'s keys, filled once per edge and once per link.
+`network_events.schemas`'s keys, filled once per edge and once per link.
 
 A `NEVER_ACTIVATED` device publishes no links at all, so no consumer starts an
 outage timer for a device that was never in service, and the links of an
@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from sdwan_orchestration.network_events.models import NetworkEdge, NetworkLink
-from sdwan_orchestration.network_events.record import (
+from sdwan_orchestration.network_events.schemas import (
     SCHEMA_VERSION,
     Company,
     NetworkEventLink,

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 
-from sdwan_orchestration.network_events.record import DeviceStatus, LinkStatus
+from sdwan_orchestration.network_events.schemas import DeviceStatus, LinkStatus
 from sdwan_orchestration.vendor_api.schemas import (
     Edge,
     EdgeState,
