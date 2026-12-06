@@ -18,15 +18,7 @@ from __future__ import annotations
 import dagster as dg
 
 from sdwan_orchestration.vendor_api.resource import VendorApiResource
-from sdwan_orchestration.vendor_api.schemas import CompanyDevice
-
-InventoryIndex = dict[str, CompanyDevice]
-"""Every inventory row, unchanged, keyed by its `serialNumber`.
-
-Rows are not reshaped or trimmed. Every row is indexed, including the
-`COMPANY-ONLY-*` rows that no vendor host reports. If the inventory repeats a
-serial number, the last row wins.
-"""
+from sdwan_orchestration.vendor_api.schemas import InventoryIndex
 
 DAILY_AT_MIDNIGHT = "0 0 * * *"
 """Midnight UTC. The inventory changes with company paperwork, not with device

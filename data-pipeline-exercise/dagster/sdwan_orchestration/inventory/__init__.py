@@ -1,5 +1,6 @@
 """The company inventory: a cached copy of `GET /company/inventory`.
 
-`inventory.assets` holds the `company_inventory` asset, the `InventoryIndex`
-shape it stores, and its daily schedule. This package re-exports nothing.
+`inventory.assets` holds the `company_inventory` asset and its daily schedule.
+The `InventoryIndex` shape it stores is in `vendor_api.schemas`, so plain code
+can import it without Dagster. This package re-exports nothing.
 """
