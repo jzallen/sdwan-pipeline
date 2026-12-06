@@ -74,6 +74,7 @@ def test_publish__configured_bootstrap_and_topic__produces_there_with_those_sett
                 "bootstrap.servers": "kafka.test:9093",
                 "acks": "all",
                 "enable.idempotence": True,
+                "message.timeout.ms": 25000,
             },
             [("network-events-test", "SIM-1-00021")],
         )

@@ -145,13 +145,14 @@ def test_publish__a_batch_of_records__produces_each_record_once_keyed_by_serial_
     ]
 
 
-def test_producer_config__a_bootstrap_server__asks_for_all_acks_and_idempotence() -> (
+def test_producer_config__a_bootstrap_server__asks_for_all_acks_idempotence_and_a_message_timeout() -> (
     None
 ):
     assert producer_config("kafka.test:9093") == {
         "bootstrap.servers": "kafka.test:9093",
         "acks": "all",
         "enable.idempotence": True,
+        "message.timeout.ms": 25000,
     }
 
 
@@ -173,6 +174,7 @@ def test_over_kafka__a_bootstrap_server__builds_its_producer_from_that_config() 
             "bootstrap.servers": "kafka.test:9093",
             "acks": "all",
             "enable.idempotence": True,
+            "message.timeout.ms": 25000,
         }
     ]
 

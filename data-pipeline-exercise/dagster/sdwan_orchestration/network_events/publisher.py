@@ -27,9 +27,18 @@ import confluent_kafka
 
 from sdwan_orchestration.network_events.schemas import NetworkEventRecord
 
+MESSAGE_TIMEOUT_SECONDS = 25.0
+"""How long the producer keeps trying to deliver one message before it reports
+the message as failed. Shorter than the flush timeout, so every message of a
+batch has its delivery report -- acknowledged or failed -- before `flush()`
+returns, and a failed batch's count is exact rather than a guess about
+messages that might still land later."""
+
 FLUSH_TIMEOUT_SECONDS = 30.0
 """How long one batch may wait for the broker's acknowledgements. Bounded, so
-an unreachable broker fails the run instead of blocking it forever."""
+an unreachable broker fails the run instead of blocking it forever, and longer
+than `MESSAGE_TIMEOUT_SECONDS`, so the producer has given up on a message
+before the flush gives up on the batch."""
 
 
 def producer_config(bootstrap_servers: str) -> dict[str, object]:
@@ -38,12 +47,14 @@ def producer_config(bootstrap_servers: str) -> dict[str, object]:
     `acks: all` waits for the in-sync replicas rather than the leader alone,
     and `enable.idempotence` lets the producer's own retries resend a record
     without writing it twice, so a retried reading does not reach a consumer
-    as two readings.
+    as two readings. `message.timeout.ms` bounds those retries inside the
+    flush timeout (see `MESSAGE_TIMEOUT_SECONDS`).
     """
     return {
         "bootstrap.servers": bootstrap_servers,
         "acks": "all",
         "enable.idempotence": True,
+        "message.timeout.ms": int(MESSAGE_TIMEOUT_SECONDS * 1000),
     }
 
 
@@ -98,7 +109,10 @@ class BatchDelivery:
 
     Two things leave a record unacknowledged, and both count as failures: a
     delivery report carrying an error, and a message still queued when the
-    flush timeout ran out, whose report never arrived at all.
+    flush timeout ran out, whose report never arrived at all. Kafka reports
+    every message exactly once, and `MESSAGE_TIMEOUT_SECONDS` makes that
+    report arrive inside the flush, so the second case is a safety net: it
+    only counts if the producer misses its own message timeout.
     """
 
     def __init__(self) -> None:
