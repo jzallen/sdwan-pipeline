@@ -1,6 +1,9 @@
-"""The code location registers the vendor API resource and the scaffold asset."""
+"""What the code location registers once every package is merged in.
 
-from __future__ import annotations
+The vendor API brings its resource and the inventory brings its asset and
+daily schedule. The code location itself adds the automation condition sensor,
+running, which Dagster would otherwise leave stopped.
+"""
 
 import dagster as dg
 
@@ -12,5 +15,30 @@ def test_definitions__loaded__registers_the_default_vendor_api_resource() -> Non
     assert defs.resources == {"vendor_api": VendorApiResource()}
 
 
-def test_definitions__loaded__keeps_the_pipeline_scaffold_asset() -> None:
-    assert [asset.key for asset in defs.assets] == [dg.AssetKey(["pipeline_scaffold"])]
+def test_definitions__loaded__registers_the_company_inventory_asset() -> None:
+    assert [asset.key for asset in defs.assets] == [dg.AssetKey(["company_inventory"])]
+
+
+def test_definitions__loaded__schedules_a_daily_run_that_is_on() -> None:
+    schedules = defs.get_repository_def().schedule_defs
+
+    assert [
+        (schedule.name, schedule.cron_schedule, schedule.default_status)
+        for schedule in schedules
+    ] == [("company_inventory_daily", "0 0 * * *", dg.DefaultScheduleStatus.RUNNING)]
+
+
+def test_definitions__scheduled_job__materializes_the_inventory_asset() -> None:
+    job = defs.get_repository_def().get_job("company_inventory_refresh")
+
+    assert job.asset_layer.executable_asset_keys == {
+        dg.AssetKey(["company_inventory"])
+    }
+
+
+def test_definitions__loaded__runs_the_automation_condition_sensor() -> None:
+    sensors = defs.get_repository_def().sensor_defs
+
+    assert [(sensor.name, sensor.default_status) for sensor in sensors] == [
+        ("default_automation_condition_sensor", dg.DefaultSensorStatus.RUNNING)
+    ]

@@ -3,6 +3,10 @@
 One TypedDict per record in vendor-api/src/VendorApi/Contracts.cs, with the
 ASP.NET camelCase keys. Nothing here validates or converts: the client hands
 `response.json()` straight on, and a caller interprets the fields it needs.
+
+`InventoryIndex` is the one shape the API doesn't send: the inventory rows keyed
+by serial number, as the `company_inventory` asset stores them. It lives here so
+plain code can name it without importing Dagster.
 """
 
 from __future__ import annotations
@@ -92,3 +96,12 @@ class CompanyInventoryResponse(TypedDict):
 
     observedAt: str
     devices: list[CompanyDevice]
+
+
+InventoryIndex = dict[str, CompanyDevice]
+"""Every company inventory row, unchanged, keyed by its `serialNumber`.
+
+Rows are not reshaped or trimmed. Every row is indexed, including the
+`COMPANY-ONLY-*` rows that no vendor host reports. If the inventory repeats a
+serial number, the last row wins.
+"""
