@@ -60,9 +60,15 @@ class NetworkEventsPublishError(Exception):
         return (self.topic, self.failed_count, self.record_count, self.cause)
 
 
+type DeliveryError = confluent_kafka.KafkaError
+"""The errors a delivery report can carry. Widen this union, e.g.
+`confluent_kafka.KafkaError | OtherClientError`, to publish through another
+producer."""
+
+
 class DeliveryReport(Protocol):
     def __call__(
-        self, error: confluent_kafka.KafkaError | None, message: object
+        self, error: DeliveryError | None, message: object
     ) -> None: ...
 
 
@@ -91,10 +97,10 @@ class BatchDeliveryContext:
         self._topic = topic
         self._record_count = record_count
         self._acknowledged = 0
-        self._errors: list[confluent_kafka.KafkaError] = []
+        self._errors: list[DeliveryError] = []
 
     def report_delivery(
-        self, error: confluent_kafka.KafkaError | None, message: object
+        self, error: DeliveryError | None, message: object
     ) -> None:
         if error is None:
             self._acknowledged += 1
