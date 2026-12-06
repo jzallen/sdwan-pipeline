@@ -35,8 +35,8 @@ from sdwan_orchestration.vendor_api.resource import VendorApiResource
 from sdwan_orchestration.vendor_api.schemas import VendorHost
 
 EVERY_THREE_MINUTES = "*/3 * * * *"
-"""The poll cadence of ADR-0001: a consumer sees a device's state change within
-a few minutes of the vendor seeing it."""
+"""The poll cadence: a consumer sees a device's state change within a few
+minutes of the vendor seeing it."""
 
 POLL_JOB_NAME = "network_events_poll"
 
