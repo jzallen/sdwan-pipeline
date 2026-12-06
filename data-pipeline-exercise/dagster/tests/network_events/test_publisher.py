@@ -175,7 +175,8 @@ def test_publish__an_empty_batch__produces_nothing_and_opens_no_context() -> Non
 
 
 def test_publish__default_context_and_a_producer_that_never_reports__raises() -> None:
-    publisher = NetworkEventsPublisher(Mock(), TOPIC)
+    producer = Mock()
+    publisher = NetworkEventsPublisher(producer, TOPIC)
 
     with pytest.raises(NetworkEventsPublishError) as raised:
         publisher.publish([_record("SIM-1-00001"), _record("SIM-1-00002")])
