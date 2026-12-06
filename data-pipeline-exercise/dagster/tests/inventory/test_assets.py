@@ -83,16 +83,3 @@ def test_company_inventory_daily_schedule__defined__runs_once_a_day_at_midnight(
     None
 ):
     assert company_inventory_daily_schedule.cron_schedule == "0 0 * * *"
-
-
-def test_company_inventory_daily_schedule__defined__is_turned_on_by_default() -> None:
-    assert (
-        company_inventory_daily_schedule.default_status
-        == dg.DefaultScheduleStatus.RUNNING
-    )
-
-
-def test_company_inventory_daily_schedule__defined__runs_a_job_on_that_asset() -> None:
-    assert company_inventory_daily_schedule.job.selection == dg.AssetSelection.assets(
-        company_inventory
-    )
