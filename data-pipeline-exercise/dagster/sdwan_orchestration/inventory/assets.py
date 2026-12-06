@@ -1,16 +1,16 @@
 """The company inventory as a Dagster asset, with its schedule.
 
-The asset is a cache. It calls `GET /company/inventory`, which is expensive and
-rarely changes, and stores the answer's rows unchanged, keyed by serial
-number, through the default IO manager. Every later asset reads the stored
-rows, and nothing else calls the inventory route again.
+The asset is a cache. `GET /company/inventory` is expensive and rarely
+changes, so the asset calls it and stores the answer's rows unchanged, keyed by
+serial number, through the default IO manager. Downstream assets read the
+stored rows instead of calling the route.
 
-Two Dagster habits shape the signatures below. Dagster checks a declared `dict`
-value type with `isinstance`, which a TypedDict refuses, so the asset says
-`dict` at the Dagster boundary and name `InventoryIndex` one line in;
-and `from __future__ import annotations` hands Dagster the `context` annotation
-as text, which it compares against the context classes themselves, so `context`
-carries no hint at all.
+Two Dagster constraints shape the asset's signature:
+
+- The return type is `dict`, not `InventoryIndex`. Dagster type-checks a
+  declared output with `isinstance`, which a TypedDict value type refuses.
+- `context` has no annotation. With `from __future__ import annotations`,
+  Dagster receives the annotation as a string and rejects it.
 """
 
 from __future__ import annotations
@@ -23,15 +23,14 @@ from sdwan_orchestration.vendor_api.schemas import CompanyDevice
 InventoryIndex = dict[str, CompanyDevice]
 """Every inventory row, unchanged, keyed by its `serialNumber`.
 
-The rows are kept exactly as the API returns them: picking out the fields a
-published record needs is enrichment's job. Every row is indexed, including a
-`COMPANY-ONLY-*` row no vendor host reports: it never matches an edge, so it
-is never published.
-Should the inventory repeat a serial number, the last row wins.
+Rows are not reshaped or trimmed. Every row is indexed, including the
+`COMPANY-ONLY-*` rows that no vendor host reports. If the inventory repeats a
+serial number, the last row wins.
 """
 
 DAILY_AT_MIDNIGHT = "0 0 * * *"
-"""The inventory changes with company paperwork, not with device telemetry."""
+"""Midnight UTC. The inventory changes with company paperwork, not with device
+telemetry, so once a day is enough."""
 
 
 @dg.asset(
@@ -43,7 +42,7 @@ DAILY_AT_MIDNIGHT = "0 0 * * *"
     automation_condition=dg.AutomationCondition.on_missing(),
 )
 def company_inventory(context, vendor_api: VendorApiResource) -> dict:
-    """Fetch the inventory once and store its rows keyed by serial number."""
+    """Fetch the inventory and store its rows keyed by serial number."""
     index: InventoryIndex = {
         device["serialNumber"]: device
         for device in vendor_api.fetch_company_inventory()["devices"]

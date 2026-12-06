@@ -1,8 +1,8 @@
 """What the code location registers once every package is merged in.
 
-The vendor API brings its resource; the inventory brings the asset, the daily
-schedule and the automation condition sensor that Dagster would
-otherwise leave stopped.
+The vendor API brings its resource and the inventory brings its asset and
+daily schedule. The code location itself adds the automation condition sensor,
+running, which Dagster would otherwise leave stopped.
 """
 
 from __future__ import annotations
