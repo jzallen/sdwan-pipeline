@@ -134,7 +134,8 @@ class NetworkEdge:
     def device_status(self) -> DeviceStatus:
         return DEVICE_STATUS[self._record["edgeState"]]
 
-    def publishes_links(self) -> bool:
+    @property
+    def has_publishable_links(self) -> bool:
         """Whether this device's links are published at all. A never-activated
         device publishes none, so no consumer starts an outage timer for a
         device that was never in service."""

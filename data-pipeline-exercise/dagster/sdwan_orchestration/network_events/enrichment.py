@@ -51,7 +51,7 @@ class NetworkLinksBuilder:
         A device that publishes no link never reads one, so its links are
         neither enriched nor checked.
         """
-        if not self._edge.publishes_links():
+        if not self._edge.has_publishable_links:
             return []
         return [self._published_link(link) for link in self._edge.links()]
 
