@@ -32,12 +32,23 @@ slow poll points at the vendor or at a large batch, not at this pipeline, and
 the reading it published is still valid. The sensor also logs each host it
 polls while an earlier run of that host is still in flight.
 
+The check is partitioned by host, like the asset, so each host keeps its own
+status instead of the three hosts overwriting one status for the whole asset.
+Without that, every tick's three planned runs set that single status to
+IN_PROGRESS and `host_3`'s ~182 s run leaves it there until the next tick, so
+the check reads "in progress" and a host's result is lost to another's.
+
+Each tick tags all of its run requests with the same `poll_tick` value, so one
+tick's three runs are one filter away from each other in the UI even though
+they are separate runs with no run key.
+
 This module must not use `from __future__ import annotations`. Dagster 1.13
 compares the `context` annotation with its context classes without resolving
 it, so a string annotation fails at import with "Cannot annotate `context`
 parameter with type dg.AssetExecutionContext".
 """
 
+from datetime import datetime, timezone
 from time import monotonic
 
 import dagster as dg
@@ -61,6 +72,16 @@ POLL_JOB_NAME = "network_events_poll"
 HOST_TAG = "host"
 """The run tag that says which vendor host a run polls, for filtering runs in
 the UI."""
+
+TICK_TAG = "poll_tick"
+"""The run tag that says which tick asked for a run: the tick's UTC time, to
+the second, as ISO-8601.
+
+Every run request of one sensor evaluation carries the same value, so the Runs
+page shows one tick's runs together under `poll_tick=2026-12-07T05:04:27Z`.
+A run key would not do this: the runs of one tick are one per host, and a key
+is per run.
+"""
 
 PARTITION_TAG = "dagster/partition"
 """The tag Dagster puts on every partitioned run, naming its partition.
@@ -118,6 +139,12 @@ class PolledHost(dg.Config):
         "from the stored company inventory and published as one batch."
     ),
     check_specs=[
+        # `partitions_def` makes the check per host: an evaluation is stored
+        # against the run's partition, so each host keeps its own status
+        # instead of the newest of the three runs replacing one status for the
+        # whole asset. Dagster 1.13 calls a partitioned check spec a preview
+        # feature and warns so at import; the alternative is the overwriting
+        # above, which hides every host but the last.
         dg.AssetCheckSpec(
             POLL_CHECK_NAME,
             asset="network_events_published",
@@ -125,6 +152,7 @@ class PolledHost(dg.Config):
                 "Warns when reading and publishing a host took longer than the "
                 "three minutes between ticks."
             ),
+            partitions_def=VENDOR_HOSTS,
         )
     ],
 )
@@ -175,10 +203,28 @@ network_events_poll_job = dg.define_asset_job(
 selects."""
 
 
-def _run_request(entry: VendorHost) -> dg.RunRequest:
+def _now() -> datetime:
+    """The clock the sensor reads, in one place so a test replaces it.
+
+    Patched rather than injected: Dagster builds the sensor's arguments itself,
+    and reading the clock is not worth a resource of its own.
+    """
+    return datetime.now(timezone.utc)
+
+
+def tick_tag_value(moment: datetime) -> str:
+    """`moment` as the `poll_tick` tag reads it: UTC, ISO-8601, to the second.
+
+    Seconds are enough to tell two ticks apart, since ticks are three minutes
+    apart, and they keep the value short enough to read in a filter.
+    """
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _run_request(entry: VendorHost, tick: str) -> dg.RunRequest:
     return dg.RunRequest(
         partition_key=entry["host"],
-        tags={HOST_TAG: entry["host"]},
+        tags={HOST_TAG: entry["host"], TICK_TAG: tick},
         run_config=dg.RunConfig(
             ops={network_events_published.op.name: PolledHost.from_vendor_host(entry)}
         ),
@@ -212,7 +258,9 @@ def network_events_poll_sensor(
 ) -> dg.SensorResult:
     """One run request per listed host, or a skip saying why there is none.
 
-    No run key: every tick is a new snapshot of every host.
+    No run key: every tick is a new snapshot of every host. The tick's own
+    runs share one `poll_tick` tag instead, read from the clock once per
+    evaluation.
     """
     if context.instance.get_latest_materialization_event(company_inventory.key) is None:
         return dg.SensorResult(
@@ -240,7 +288,8 @@ def network_events_poll_sensor(
 
     if not hosts:
         return dg.SensorResult(skip_reason="GET /vendor/hosts listed no host.")
+    tick = tick_tag_value(_now())
     return dg.SensorResult(
-        run_requests=[_run_request(entry) for entry in hosts],
+        run_requests=[_run_request(entry, tick) for entry in hosts],
         dynamic_partitions_requests=partition_requests,
     )

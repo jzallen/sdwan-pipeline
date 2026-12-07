@@ -46,8 +46,19 @@ In the Dagster UI:
 - **Runs**: `host_1`, `host_2` and `host_3` runs take about 1, 2 and 3 minutes.
   Each materialization of `network_events_published` shows `records`
   100 / 200 / 1,000 and `poll_seconds`.
-- **Asset checks → `polled_within_three_minutes`**: passes for `host_1` and
-  `host_2`; warns for `host_3` (just over 180 s).
+  Every run of one tick carries the same `poll_tick` tag, the tick's UTC time
+  to the second. Click the tag on a run, or filter the Runs page by
+  `poll_tick=2026-12-07T05:04:27Z`, to see that tick's three runs and nothing
+  else. `host=host_3` still filters one host's runs across ticks.
+- **Asset checks → `polled_within_three_minutes`**: the check is partitioned
+  by host, like the asset, so each host keeps its own status instead of the
+  newest run replacing one status for the whole asset. **Assets →
+  `network_events_published` → Checks** shows the check's partition status, and
+  the asset's partitions page shows it per host: `host_1` and `host_2` pass;
+  `host_3` warns (just over 180 s). While a tick's runs are in flight, only
+  the hosts being polled read as in progress.
+  Dagster 1.13 calls a partitioned asset check a preview feature, and the code
+  location logs that warning at import.
 
 The same from the command line:
 
@@ -56,7 +67,20 @@ The same from the command line:
 curl -s localhost:3000/graphql -H 'content-type: application/json' -d '{"query":"{ sensorOrError(sensorSelector:{repositoryLocationName:\"sdwan_orchestration.definitions\", repositoryName:\"__repository__\", sensorName:\"network_events_poll_every_3_minutes\"}){ ... on Sensor { sensorState { status ticks(limit:4){ timestamp status skipReason runIds logEvents { events { message } } } } } } }"}' \
   | jq -c '.data.sensorOrError.sensorState.status, (.data.sensorOrError.sensorState.ticks[] | {t:(.timestamp|floor|todate), status, skipReason, runs:(.runIds|length), logs:[.logEvents.events[].message]})'
 
-# Poll-duration check results
+# Poll-duration check, per host: which partitions passed, failed or are still
+# running, and the execution behind the latest materialization
+curl -s localhost:3000/graphql -H 'content-type: application/json' -d '{"query":"{ assetNodeOrError(assetKey:{path:[\"network_events_published\"]}){ ... on AssetNode { assetChecksOrError { ... on AssetChecks { checks { name partitionStatuses { ... on AssetCheckDefaultPartitionStatuses { succeededPartitions failedPartitions inProgressPartitions skippedPartitions executionFailedPartitions } } executionForLatestMaterialization { partition status evaluation { success severity description } } } } } } } }"}' \
+  | jq -c '.data.assetNodeOrError.assetChecksOrError.checks[] | {name, partitions: .partitionStatuses, latest: .executionForLatestMaterialization}'
+
+# The check's last evaluations, each with the host it ran for
+curl -s localhost:3000/graphql -H 'content-type: application/json' -d '{"query":"{ assetCheckExecutions(assetKey:{path:[\"network_events_published\"]}, checkName:\"polled_within_three_minutes\", limit:6){ partition status runId timestamp evaluation { success severity description } } }"}' \
+  | jq -c '.data.assetCheckExecutions[] | {host:.partition, status, t:(.timestamp|floor|todate), desc:.evaluation.description}'
+
+# One tick's runs, by the tag every run request of that tick carries
+curl -s localhost:3000/graphql -H 'content-type: application/json' -d '{"query":"{ runsOrError(filter:{tags:[{key:\"poll_tick\", value:\"2026-12-07T05:04:27Z\"}]}){ ... on Runs { results { runId status tags { key value } } } } }"}' \
+  | jq -c '.data.runsOrError.results[] | {runId, status, host:[.tags[] | select(.key=="host").value][0]}'
+
+# Every check evaluation as the daemon logged it, host by host
 docker compose logs dagster-daemon | grep -o "Asset check 'polled_within_three_minutes'.*"
 
 # Vendor routes called: one /vendor/hosts per sensor tick, /vendor/<host>/devices
