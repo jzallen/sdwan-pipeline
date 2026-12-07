@@ -5,8 +5,6 @@ hands the decoded JSON on untouched: `response.json()` already matches the
 TypedDicts in `schemas`. No `requests` exception leaves this module.
 """
 
-from __future__ import annotations
-
 from typing import Any, Protocol
 
 import requests

@@ -16,11 +16,6 @@ the daily schedule or a manual materialization retries it.
 
 The asset's return type is `dict`, not `InventoryIndex`: Dagster type-checks a
 declared output with `isinstance`, which a TypedDict value type refuses.
-
-This module must not use `from __future__ import annotations`. Dagster 1.13
-compares the `context` annotation with its context classes without resolving
-it, so a string annotation fails at import with "Cannot annotate `context`
-parameter with type dg.AssetExecutionContext".
 """
 
 import dagster as dg

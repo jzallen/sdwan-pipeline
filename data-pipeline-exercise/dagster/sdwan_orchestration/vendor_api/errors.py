@@ -4,8 +4,6 @@ Callers catch `VendorApiError`; no `requests` exception leaves the client.
 Each message names the URL and the host or route it was for.
 """
 
-from __future__ import annotations
-
 
 class VendorApiError(Exception):
     """A vendor API call did not produce a usable answer."""

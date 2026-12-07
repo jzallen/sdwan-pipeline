@@ -60,7 +60,7 @@ It's a device fact. While `edgeState` is `OFFLINE`, each link keeps its raw `sta
 
 ### Other decisions
 
-- **Inventory asset.** `company_inventory` is a Dagster asset, materialized when missing, then daily or by hand. Polling runs load it from the IO manager and never call the API.
+- **Inventory asset.** `company_inventory` is a Dagster asset, materialized when missing, then daily or by hand. It stores the inventory rows unchanged, keyed by serial number. Polling runs load it from the IO manager and never call the API.
 - **Event time.** `observedAt` is a field in each record's JSON body, copied from the vendor response. The vendor sets it after its wait, so it is the time the snapshot was taken, not the time the run started. It is not Kafka or consumer metadata: a consumer has to read it from the body to use it as the record's event time.
 - **Producer settings.** `acks=all`, idempotence on, Kafka key = `serialNumber`, and one flush per host batch.
 - **Testability.** Enrichment and status derivation are pure functions, unit-tested apart from Dagster.

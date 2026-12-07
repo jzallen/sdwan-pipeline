@@ -42,11 +42,6 @@ Each run also stores its host's serial numbers as the host's partition of
 inventory with every host's devices without fetching them again. The
 devices are already in hand: storing their serials adds no call and changes no
 record.
-
-This module must not use `from __future__ import annotations`. Dagster 1.13
-compares the `context` annotation with its context classes without resolving
-it, so a string annotation fails at import with "Cannot annotate `context`
-parameter with type dg.AssetExecutionContext".
 """
 
 from datetime import datetime, timezone
