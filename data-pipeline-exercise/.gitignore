@@ -9,3 +9,4 @@
 **/*.egg-info/
 **/.venv/
 **/dist/
+**/.jqwik-database
