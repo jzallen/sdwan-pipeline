@@ -14,14 +14,9 @@ import org.apache.flink.api.java.typeutils.PojoTypeInfo;
 import org.apache.flink.api.java.typeutils.TypeExtractor;
 
 /**
- * Tells Flink how to serialize a {@link Reading} in keyed state and across a
- * {@code keyBy}.
- *
- * <p>Flink reads a record as a POJO, but it sees {@code links} only as a
- * {@code java.util.List} and falls back to Kryo for it, which cannot serialize
- * Java records such as {@link Link}. This factory declares {@code links} as a
- * list of {@link Link} POJOs and leaves every other field to Flink's own type
- * extraction.
+ * Lets Flink serialize a {@link Reading} in keyed state and across a
+ * {@code keyBy}. Without it Flink hands {@code List<Link>} to Kryo, which can't
+ * serialize Java records.
  */
 public final class ReadingTypeInfoFactory extends TypeInfoFactory<Reading> {
 

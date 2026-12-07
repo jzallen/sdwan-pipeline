@@ -1,32 +1,19 @@
 package exercise.model;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import java.io.IOException;
 
 /**
- * The one mapper that reads {@code network-events} and writes
- * {@code network-incidents}, so both topics are read and written by the same
- * configuration rather than by two that can drift apart.
- *
- * <p>It is built once and shared: a configured {@link ObjectMapper} is
- * thread-safe for reading and writing, and building one per record would cost
- * far more than the parse itself.
- *
- * <p>Three settings carry the contract:
- *
- * <ul>
- *   <li>{@link JavaTimeModule}, so the contract's ISO-8601 UTC times become
- *       {@link java.time.Instant}s.</li>
- *   <li>{@code FAIL_ON_UNKNOWN_PROPERTIES} off, because ADR-0001 allows new
- *       fields at any time: an unknown field is ignored, not a parse
- *       failure.</li>
- *   <li>{@code WRITE_DATES_AS_TIMESTAMPS} off, so an incident carries its
- *       times as ISO-8601 strings, as ADR-0002 declares, not as epoch
- *       numbers.</li>
- * </ul>
+ * The shared mapper for reading {@code network-events} and writing
+ * {@code network-incidents}. Unknown fields are ignored, because ADR-0001
+ * allows new fields at any time; times are ISO-8601 strings.
  */
 final class Json {
 
@@ -37,5 +24,14 @@ final class Json {
             .build();
 
     private Json() {
+    }
+
+    /** Keeps a JSON object as its compact JSON text, so it passes through untouched. */
+    static final class Raw extends JsonDeserializer<String> {
+        @Override
+        public String deserialize(JsonParser parser, DeserializationContext context)
+                throws IOException {
+            return parser.readValueAsTree().toString();
+        }
     }
 }
