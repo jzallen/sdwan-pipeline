@@ -1,6 +1,6 @@
 # ADR-0001: Dagster polling, enrichment and publishing
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-04
 
 Dagster polls each vendor host in its own run every 3 minutes, enriches each edge from a cached inventory asset, and publishes a full snapshot of every edge to the `network-events` Kafka topic.
@@ -19,15 +19,34 @@ Each subsection answers one design question.
 
 ### How we call three hosts that take 1, 2 and 3 minutes, from a job due every 3 minutes
 
-Each host is polled in a separate run: one job partitioned by host, with a 3-minute schedule that starts a run for every partition on each tick. A slow host never delays a fast one, and each host's edges are published as soon as they arrive. The HTTP timeout is 240 s, above the longest 3-minute wait. Inside a run, the host's response is fetched once, enriched, then produced.
+Each host is polled in a separate run. The `network_events_poll` job materializes `network_events_published`, an asset with one dynamic partition per vendor host (`vendor_hosts`). A sensor, `network_events_poll_every_3_minutes`, ticks every 3 minutes (`minimum_interval_seconds=180`). On each tick it:
+
+1. Calls `GET /vendor/hosts` once.
+2. Adds any host it hasn't seen yet as a partition.
+3. Requests one run per listed host. The host's entry goes into the run config, so the run polls exactly that host and never calls `GET /vendor/hosts` itself.
+
+A sensor is used rather than a schedule because only a sensor can add dynamic partitions. A sensor counts its interval from the end of its last tick, so ticks drift by the time a tick takes.
+
+A slow host never delays a fast one, and each host's edges are published as soon as they arrive. The HTTP timeout is 240 s, above the longest 3-minute wait. Inside a run, the host's response is fetched once, enriched, then produced as one flushed batch. Records are built one at a time as the publisher draws them, so a host's records are never all held in memory.
+
+The sensor skips a tick, with a skip reason, in only two cases: `company_inventory` hasn't been materialized yet, so a run would have no inventory to load, or `GET /vendor/hosts` listed no host.
+
+Every run carries two tags:
+
+- `host`: the host it polls, for filtering runs in the UI.
+- `poll_tick`: the tick's UTC time to the second, for example `2026-12-07T05:04:27+00:00`. Each run of one tick has the same value, so the Runs page shows a tick's runs together. Runs have no run key, because every tick is a new snapshot of every host.
+
+Each run records `records` and `poll_seconds` as materialization metadata. There is no check on run time: `host_3` takes the full 3 minutes by design, so a time warning would fire on every one of its runs.
 
 ### What happens when a run is still in progress and the next tick fires
 
-Runs are limited per host by a `host` tag: at most 1 run at a time for `host_1` and `host_2`, and 2 for `host_3`. `host_1` and `host_2` always finish inside 3 minutes, so they never overlap. `host_3` takes the full 3 minutes and briefly overlaps the next run.
+Every tick polls every listed host, whether or not that host's previous run has finished. Nothing limits how many runs a host can have at once, and no run is skipped or queued for overlapping. The timeouts already bound each run: 240 s for the vendor call plus 30 s for the Kafka flush, about 4.5 minutes in all. So at the 3-minute cadence a host has at most two runs going at once. `host_1` and `host_2` finish within 3 minutes and don't overlap. `host_3` takes the full 3 minutes and briefly overlaps its next run.
 
-The overlap is allowed for two reasons. Each record is a complete statement of one edge's state, so no record depends on another. And every record carries `observedAt` as a field in its JSON body, so a consumer can put two records for the same serial in order whichever run published first.
+When the sensor requests a run for a host that still has an earlier run going, it logs how many are still going. It finds them by the `dagster/partition` tag rather than `host`, so it also counts runs launched by hand or by a backfill.
 
-A run that would go over its limit is skipped, not queued, because a queued snapshot is stale before it starts. The schedule returns `SkipReason` and the skip is logged.
+The overlap is allowed for two reasons. Each record is a complete statement of one edge's state, so no record depends on another. And every record carries `observedAt` as a field in its JSON body, so a consumer can put two records for the same serial in order, whichever run published first.
+
+Skipping a tick to avoid overlap would stall the host that most needs fresh readings. Queuing the run would publish a snapshot that is stale before it starts.
 
 ### What we publish for a serial with no company row, and for a company row with no vendor edge
 
@@ -96,6 +115,9 @@ New fields can be added at any time. Removing a field or changing what it means 
 | One run polls hosts one after another | Takes 6 min, twice the cadence, so every tick overlaps. |
 | One run polls all hosts in parallel, and overlapping ticks are skipped | Each host gets polled every 6 min. A 3-min outage can fall between polls, and hold timing gets too coarse. |
 | One run polls all hosts, and overlapping ticks queue | The backlog grows without limit, and queued snapshots are stale by the time they run. |
+| A 3-minute schedule instead of a sensor | A schedule can't add dynamic partitions, so the hosts would have to be fixed in code rather than read from `GET /vendor/hosts`. |
+| Limit runs per host and skip a tick that would go over the limit | The timeouts already cap a host at two runs at once, and overlapping runs are harmless. A skipped `host_3` tick would delay its next reading by a full interval. |
+| Warn when a poll takes longer than the interval | `host_3` takes the full 3 minutes by design, so the warning would fire on every one of its runs. |
 | Publish only changes | Needs state in Dagster. Consumers lose the healthy readings that cancel pending timers. A lost message means a missed state change. |
 | Separate device and link records | Their order across records is not guaranteed, so a link timer could start before the device-offline record arrives. |
 | Fetch inventory on every run | Inventory must be treated as expensive to call and rarely changing. Fetching it every run adds cost for no gain. |
