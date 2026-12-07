@@ -21,10 +21,11 @@ def unreported_serials(
     """The inventory serials no host in `vendor_reported_hosts` reports, sorted.
 
     `vendor_reported_serials` maps a host to the serials its latest poll run
-    stored. A host in `vendor_reported_hosts` with no entry there reports
-    none, and an entry for a host not in `vendor_reported_hosts` is ignored.
+    stored. An entry for a host not in `vendor_reported_hosts` is ignored. A
+    host in `vendor_reported_hosts` with no entry raises `KeyError`: none of
+    its polls has succeeded, so there is nothing to compare its devices with.
     """
     reported = set().union(
-        *(vendor_reported_serials.get(host, ()) for host in vendor_reported_hosts)
+        *(vendor_reported_serials[host] for host in vendor_reported_hosts)
     )
     return sorted(set(inventory_serials) - reported)

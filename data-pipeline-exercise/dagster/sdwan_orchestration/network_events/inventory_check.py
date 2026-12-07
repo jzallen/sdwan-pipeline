@@ -45,8 +45,8 @@ CHECK_JOB_NAME = "company_inventory_coverage"
         "vendor_host_serials": dg.AssetIn(
             SERIALS_ASSET,
             partition_mapping=dg.AllPartitionMapping(),
-            # A listed host with no stored partition yet reports no serial,
-            # rather than failing the load.
+            # Unpolled hosts are skipped by the load; a listed host among
+            # them then fails the comparison with a KeyError naming it.
             metadata={"allow_missing_partitions": True},
         )
     },

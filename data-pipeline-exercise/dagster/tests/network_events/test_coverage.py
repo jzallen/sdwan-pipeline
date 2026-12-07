@@ -38,10 +38,3 @@ def test_unreported_serials__host_no_longer_listed__still_lists_the_rows_only_it
 
     assert result == ["COMPANY-ONLY-001", "COMPANY-ONLY-002"]
 
-
-def test_unreported_serials__listed_host_without_stored_serials__lists_its_inventory_rows() -> None:
-    result = unreported_serials(
-        ["SIM-1-00001", "SIM-4-00001"], {"host_1": ["SIM-1-00001"]}, ["host_1", "host_4"]
-    )
-
-    assert result == ["SIM-4-00001"]
