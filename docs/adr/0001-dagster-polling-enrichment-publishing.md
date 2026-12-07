@@ -32,9 +32,11 @@ A run that would go over its limit is skipped, not queued, because a queued snap
 ### What we publish for a serial with no company row, and for a company row with no vendor edge
 
 - **Vendor serial with no company row (index 19 on each host):** published with `inventoryMatched: false` and `company: null`. The device's health is still real, and a consumer can still open incidents for it.
-- **Company row with no vendor edge (`COMPANY-ONLY-*`):** not published to `network-events`, because there is no state to report. Nothing flags these rows yet.
-  - No Dagster check flags them, because no single point in the producer sees every host's serials. `GET /vendor/hosts` lists hosts, not serials, so the sensor can't compare it with the inventory. Each poll run sees only its own host's devices. A daily check would need its own host list, which can disagree with a later tick's (a new `host_4`, say) and flag rows that are fine.
-  - A possible later solution: the inventory refresh publishes its rows to a compacted `company-inventory` topic, and a Flink job joins it with `network-events`. A row with no reading for its serial within a window goes to a new topic of unmatched records, where it can be monitored or given a consumer. The same job can route readings with `inventoryMatched: false` to that topic. A device on a newly listed host starts appearing in readings and drops out of the unmatched set on its own.
+- **Company row with no vendor edge (`COMPANY-ONLY-*`):** not published to `network-events`, because there is no state to report. A daily Dagster check flags these rows instead.
+  - Each poll run already fetches its host's devices, so it also stores their serial numbers as that host's partition of a `vendor_serials_by_host` asset, through the IO manager. This adds no vendor call and changes no record, publish or run time.
+  - A separate job, `company_inventory_coverage`, runs at 00:30 UTC, after the inventory refresh. It runs a warning-severity check on `company_inventory` that lists the serials of inventory rows no host reports, and their count. It reads the stored inventory and the stored serials. Its only vendor call is `GET /vendor/hosts`, which answers at once. It never fetches a host's devices and does not call `GET /company/inventory`.
+  - The check compares only against the hosts `GET /vendor/hosts` lists when it runs. A dropped host keeps its old partition and serials, so the check doesn't compare against every partition.
+  - It runs in neither the poll runs nor the inventory refresh, because a warning every 3 minutes about the same rows would be noise.
 
 ### Whether a tick publishes a full snapshot or only a change
 
@@ -98,7 +100,10 @@ New fields can be added at any time. Removing a field or changing what it means 
 | Separate device and link records | Their order across records is not guaranteed, so a link timer could start before the device-offline record arrives. |
 | Fetch inventory on every run | Inventory must be treated as expensive to call and rarely changing. Fetching it every run adds cost for no gain. |
 | Publish `COMPANY-ONLY-*` rows as events | They have no vendor state, so they'd be noise to consumers. |
-| A Dagster data-quality check for `COMPANY-ONLY-*` rows | No single point in the producer sees every host's serials, and a check with its own host list can disagree with a later tick's and raise false positives. |
+| Flag `COMPANY-ONLY-*` rows in the poll sensor | `GET /vendor/hosts` lists hosts, not serials, so the sensor has nothing to compare with the inventory. |
+| Flag `COMPANY-ONLY-*` rows in each poll run | A run sees only its own host's devices, and a warning on every poll is noise. |
+| A check that fetches every host's devices itself | Repeats about 3 minutes of vendor calls that the poll runs already make. |
+| A Flink job joining a `company-inventory` topic with `network-events` | Needs a new topic and a stream job. The serials the poll runs already fetch are enough for a daily Dagster check. |
 
 ## Consequences
 
@@ -111,7 +116,7 @@ New fields can be added at any time. Removing a field or changing what it means 
 
 - [ ] Retry with backoff on a vendor 5xx or timeout, still inside the 3-minute window
 - [ ] Register a schema (Avro or JSON Schema) for `network-events`
-- [ ] Stream records unmatched to inventory from Flink (see the `COMPANY-ONLY-*` decision above)
+- [x] Flag inventory rows no vendor host reports, with the daily `company_inventory` check (see the `COMPANY-ONLY-*` decision above)
 - [ ] Add a freshness check that alerts when a host hasn't published for more than 2 ticks
 
 ## Assumptions
