@@ -26,17 +26,11 @@ Every tick polls every listed host, whether or not the host's previous run
 has finished, so a slow host never delays a reading of its own or another
 host. The vendor call's 240 s timeout and the publisher's 30 s flush already
 bound a run to about four and a half minutes, so a host has at most two runs
-in flight. A run that takes longer than the three minutes between ticks says
-so through the `polled_within_three_minutes` check, at warning severity: a
-slow poll points at the vendor or at a large batch, not at this pipeline, and
-the reading it published is still valid. The sensor also logs each host it
-polls while an earlier run of that host is still in flight.
-
-The check is partitioned by host, like the asset, so each host keeps its own
-status instead of the three hosts overwriting one status for the whole asset.
-Without that, every tick's three planned runs set that single status to
-IN_PROGRESS and `host_3`'s ~182 s run leaves it there until the next tick, so
-the check reads "in progress" and a host's result is lost to another's.
+in flight. Each run records how long it took as `poll_seconds` metadata, and
+the sensor logs each host it polls while an earlier run of that host is still
+in flight. There is no check on the duration: `host_3` takes the full three
+minutes by design, so a warning would fire on every one of its runs and say
+nothing.
 
 Each tick tags all of its run requests with the same `poll_tick` value, so one
 tick's three runs are one filter away from each other in the UI even though
@@ -62,10 +56,7 @@ from sdwan_orchestration.vendor_api.schemas import VendorHost
 POLL_INTERVAL_SECONDS = 180
 """The poll cadence: a consumer sees a device's state change within a few
 minutes of the vendor seeing it. A sensor counts it from the end of its last
-tick, so ticks drift by the time a tick takes. A run that takes longer than
-this fails the `polled_within_three_minutes` check."""
-
-POLL_CHECK_NAME = "polled_within_three_minutes"
+tick, so ticks drift by the time a tick takes."""
 
 POLL_JOB_NAME = "network_events_poll"
 
@@ -138,23 +129,6 @@ class PolledHost(dg.Config):
         "One network-events record per device of one vendor host, enriched "
         "from the stored company inventory and published as one batch."
     ),
-    check_specs=[
-        # `partitions_def` makes the check per host: an evaluation is stored
-        # against the run's partition, so each host keeps its own status
-        # instead of the newest of the three runs replacing one status for the
-        # whole asset. Dagster 1.13 calls a partitioned check spec a preview
-        # feature and warns so at import; the alternative is the overwriting
-        # above, which hides every host but the last.
-        dg.AssetCheckSpec(
-            POLL_CHECK_NAME,
-            asset="network_events_published",
-            description=(
-                "Warns when reading and publishing a host took longer than the "
-                "three minutes between ticks."
-            ),
-            partitions_def=VENDOR_HOSTS,
-        )
-    ],
 )
 def network_events_published(
     context: dg.AssetExecutionContext,
@@ -163,8 +137,7 @@ def network_events_published(
     vendor_api: VendorApiResource,
     network_events_publisher: NetworkEventsPublisherResource,
 ) -> dg.MaterializeResult:
-    """Read the configured host once, publish its records as one batch, and
-    say whether that fit in one tick."""
+    """Read the configured host once and publish its records as one batch."""
     started = monotonic()
     records = NetworkEventGenerator(
         vendor_api.fetch_host_devices(config.to_vendor_host()),
@@ -175,22 +148,6 @@ def network_events_published(
     seconds = round(monotonic() - started, 1)
     return dg.MaterializeResult(
         metadata={"records": len(records), "poll_seconds": seconds},
-        check_results=[poll_duration_check(config.host, seconds)],
-    )
-
-
-def poll_duration_check(host: str, seconds: float) -> dg.AssetCheckResult:
-    within = seconds <= POLL_INTERVAL_SECONDS
-    return dg.AssetCheckResult(
-        check_name=POLL_CHECK_NAME,
-        passed=within,
-        severity=dg.AssetCheckSeverity.WARN,
-        metadata={"poll_seconds": seconds},
-        description=(
-            f"{host} took {seconds:g} s, "
-            f"{'within' if within else 'over'} the {POLL_INTERVAL_SECONDS} s "
-            "between ticks."
-        ),
     )
 
 

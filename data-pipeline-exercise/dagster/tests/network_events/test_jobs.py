@@ -20,7 +20,6 @@ import pytest
 from sdwan_orchestration.network_events.jobs import (
     PolledHost,
     network_events_poll_sensor,
-    poll_duration_check,
 )
 from sdwan_orchestration.vendor_api.schemas import VendorHost
 
@@ -259,24 +258,4 @@ def test_network_events_poll_sensor__no_host_listed__skips_the_tick_saying_so(
 ) -> None:
     assert _tick(stocked_instance, StubVendorApi([])) == dg.SensorResult(
         skip_reason="GET /vendor/hosts listed no host."
-    )
-
-
-def test_poll_duration_check__within_three_minutes__passes() -> None:
-    assert poll_duration_check("host_1", 180.0) == dg.AssetCheckResult(
-        check_name="polled_within_three_minutes",
-        passed=True,
-        severity=dg.AssetCheckSeverity.WARN,
-        metadata={"poll_seconds": 180.0},
-        description="host_1 took 180 s, within the 180 s between ticks.",
-    )
-
-
-def test_poll_duration_check__over_three_minutes__fails_as_a_warning() -> None:
-    assert poll_duration_check("host_3", 207.4) == dg.AssetCheckResult(
-        check_name="polled_within_three_minutes",
-        passed=False,
-        severity=dg.AssetCheckSeverity.WARN,
-        metadata={"poll_seconds": 207.4},
-        description="host_3 took 207.4 s, over the 180 s between ticks.",
     )
