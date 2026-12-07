@@ -29,7 +29,10 @@ it, so a string annotation fails at import.
 import dagster as dg
 
 from sdwan_orchestration.inventory.assets import company_inventory
-from sdwan_orchestration.network_events.coverage import inventory_coverage
+from sdwan_orchestration.network_events.coverage import (
+    hosts_without_serials,
+    unreported_serials,
+)
 from sdwan_orchestration.network_events.jobs import (
     HOST_TAG,
     POLL_JOB_NAME,
@@ -101,22 +104,19 @@ def every_row_has_a_vendor_device(
             description="Not compared: no poll tick has listed any host yet.",
         )
     tick, hosts = latest
-    coverage = inventory_coverage(company_inventory, vendor_host_serials, hosts)
     base_metadata = {"poll_tick": tick, "hosts": hosts}
-    if coverage.hosts_without_serials:
+    missing = hosts_without_serials(vendor_host_serials, hosts)
+    if missing:
         return dg.AssetCheckResult(
             passed=True,
             severity=dg.AssetCheckSeverity.WARN,
             description=(
                 f"Not compared: poll tick {tick} listed host(s) with no stored "
-                "serials yet: " + ", ".join(coverage.hosts_without_serials) + "."
+                "serials yet: " + ", ".join(missing) + "."
             ),
-            metadata={
-                **base_metadata,
-                "hosts_without_serials": coverage.hosts_without_serials,
-            },
+            metadata={**base_metadata, "hosts_without_serials": missing},
         )
-    unreported = coverage.unreported_serials
+    unreported = unreported_serials(company_inventory, vendor_host_serials, hosts)
     return dg.AssetCheckResult(
         passed=not unreported,
         severity=dg.AssetCheckSeverity.WARN,
