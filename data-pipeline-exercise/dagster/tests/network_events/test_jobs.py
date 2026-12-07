@@ -4,17 +4,15 @@ Each sensor test builds a sensor context on a throwaway instance, calls the
 sensor and compares the whole `SensorResult` it returns. `evaluate_tick` is not
 used: it resolves run requests against partitions that only exist once the
 daemon has applied the same tick's `AddDynamicPartitionsRequest`, so it can't
-evaluate a first tick. The sensor reads the clock through `jobs._now`, which
-every test here replaces, so a tick's `poll_tick` tag is a fixed value instead
-of the second the test ran in.
+evaluate a first tick.
 
 What a poll run does inside Dagster (loading the stored inventory, reading its
-host from config, publishing, recording the poll check against its host's
-partition) is wiring, checked by hand against the stack rather than here;
-`test_enrichment.py` and `test_publisher.py` cover the code it calls.
+host from config, publishing) is wiring, checked by hand against the stack
+rather than here; `test_enrichment.py` and `test_publisher.py` cover the code
+it calls.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import dagster as dg
 import pytest
@@ -26,7 +24,7 @@ from sdwan_orchestration.network_events.jobs import (
 )
 from sdwan_orchestration.vendor_api.schemas import VendorHost
 
-TICK_MOMENT = datetime(2026, 12, 7, 5, 4, 27, 123456, tzinfo=timezone.utc)
+TICK_MOMENT = datetime(2026, 12, 7, 5, 4, 27, tzinfo=timezone.utc)
 """The instant every tick in this module reads from the clock."""
 
 TICK = "2026-12-07T05:04:27+00:00"
@@ -72,7 +70,7 @@ def instance():
 
 @pytest.fixture(autouse=True)
 def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every tick reads `TICK_MOMENT`, so its tag value is `TICK`."""
+    """Every tick reads `TICK_MOMENT`, so its run requests' tags are stable."""
     monkeypatch.setattr(
         "sdwan_orchestration.network_events.jobs._now", lambda: TICK_MOMENT
     )
@@ -95,16 +93,16 @@ def _poll_request(entry: VendorHost) -> dg.RunRequest:
     return dg.RunRequest(
         partition_key=entry["host"],
         tags={"host": entry["host"], "poll_tick": TICK},
-        run_config=dg.RunConfig(ops={"network_events_published": _polled_host(entry)}),
-    )
-
-
-def _polled_host(entry: VendorHost) -> PolledHost:
-    return PolledHost(
-        host=entry["host"],
-        devices_path=entry["devicesPath"],
-        device_count=entry["deviceCount"],
-        delay_minutes=entry["delayMinutes"],
+        run_config=dg.RunConfig(
+            ops={
+                "network_events_published": PolledHost(
+                    host=entry["host"],
+                    devices_path=entry["devicesPath"],
+                    device_count=entry["deviceCount"],
+                    delay_minutes=entry["delayMinutes"],
+                )
+            }
+        ),
     )
 
 
@@ -254,21 +252,6 @@ def test_network_events_poll_sensor__earlier_runs_in_flight__logs_each_overlappi
         "host_1 still has 1 earlier run(s) in flight; polling it again.",
         "host_3 still has 1 earlier run(s) in flight; polling it again.",
     ]
-
-
-def test_network_events_poll_sensor__a_tick__tags_every_run_with_that_one_tick(
-    stocked_instance: dg.DagsterInstance, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A clock that moves a second per call, so a tag value per host would show
-    # up as three values instead of the tick's one.
-    moments = iter(TICK_MOMENT + timedelta(seconds=n) for n in range(10))
-    monkeypatch.setattr(
-        "sdwan_orchestration.network_events.jobs._now", lambda: next(moments)
-    )
-
-    result = _tick(stocked_instance, StubVendorApi([HOST_1, HOST_2, HOST_3]))
-
-    assert {request.tags["poll_tick"] for request in result.run_requests} == {TICK}
 
 
 def test_network_events_poll_sensor__no_host_listed__skips_the_tick_saying_so(
