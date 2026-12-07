@@ -2,8 +2,8 @@
 
 The vendor API brings its resource, the inventory brings its asset and daily
 schedule, and the network events bring their publisher resource, the polled
-assets, the job one poll is, the three-minute sensor that asks for those runs,
-and the inventory coverage check with its own job and daily schedule. The code location itself adds the automation condition sensor, running,
+assets, the job one poll is and the three-minute sensor that asks for those
+runs. The code location itself adds the automation condition sensor, running,
 which Dagster would otherwise leave stopped.
 """
 
@@ -31,16 +31,13 @@ def test_definitions__loaded__registers_the_inventory_and_polled_assets() -> Non
     ]
 
 
-def test_definitions__loaded__schedules_two_daily_runs_that_are_on() -> None:
-    schedules = defs.get_repository_def().schedule_defs
+def test_definitions__loaded__schedules_a_daily_inventory_run_that_is_on() -> None:
+    schedule = defs.get_repository_def().get_schedule_def("company_inventory_daily")
 
-    assert sorted(
-        (schedule.name, schedule.cron_schedule, schedule.default_status)
-        for schedule in schedules
-    ) == [
-        ("company_inventory_coverage_daily", "30 0 * * *", dg.DefaultScheduleStatus.RUNNING),
-        ("company_inventory_daily", "0 0 * * *", dg.DefaultScheduleStatus.RUNNING),
-    ]
+    assert (schedule.cron_schedule, schedule.default_status) == (
+        "0 0 * * *",
+        dg.DefaultScheduleStatus.RUNNING,
+    )
 
 
 def test_definitions__scheduled_job__materializes_the_inventory_asset_without_its_checks() -> None:
@@ -50,22 +47,6 @@ def test_definitions__scheduled_job__materializes_the_inventory_asset_without_it
         job.asset_layer.executable_asset_keys,
         set(job.asset_layer.asset_graph.asset_check_keys),
     ) == ({dg.AssetKey(["company_inventory"])}, set())
-
-
-def test_definitions__coverage_job__runs_only_the_inventory_coverage_check() -> None:
-    job = defs.get_repository_def().get_job("company_inventory_coverage")
-
-    assert (
-        job.asset_layer.executable_asset_keys,
-        set(job.asset_layer.asset_graph.asset_check_keys),
-    ) == (
-        set(),
-        {
-            dg.AssetCheckKey(
-                dg.AssetKey(["company_inventory"]), "every_row_has_a_vendor_device"
-            )
-        },
-    )
 
 
 def test_definitions__loaded__runs_the_poll_and_automation_condition_sensors() -> None:
