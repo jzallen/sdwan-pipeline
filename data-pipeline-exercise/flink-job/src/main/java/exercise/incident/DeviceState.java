@@ -46,9 +46,9 @@ public record DeviceState(
         return new DeviceState(serialNumber, lastObservedAt, company, hold, recoveredAt);
     }
 
-    /** Healthy, with no hold, remembering {@code at} as the time it came back. */
+    /** This state remembering {@code at} as the time the device was last seen to come back. */
     public DeviceState recovered(Instant at) {
-        return new DeviceState(serialNumber, lastObservedAt, company, null, at);
+        return new DeviceState(serialNumber, lastObservedAt, company, hold, at);
     }
 
     /**

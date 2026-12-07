@@ -1,6 +1,8 @@
 package exercise.incident;
 
+import exercise.model.DeviceStatus;
 import exercise.model.Incident;
+import exercise.model.IncidentEvent;
 import exercise.model.IncidentType;
 import exercise.model.Link;
 import exercise.model.Reading;
@@ -17,10 +19,10 @@ import java.util.Objects;
  * {@link #DEVICE_HOLD} and a link failure {@link #LINK_HOLD}, counted from the
  * vendor's down-since time, before an incident is opened.
  *
- * <p>{@link #apply} judges one reading and opens an incident on the evidence of
- * that reading, because the watermark trails the readings. {@link #openDue} is
- * the timer backstop for an edge that has stopped reporting. The machine keeps
- * no state of its own and knows nothing about Flink.
+ * <p>The rules themselves are the table in {@link Transition}. This class turns
+ * a reading or a timer into one {@link Signal} for the device and one per link,
+ * steps each through the table, and builds the incident records the table
+ * asks for. It keeps no state of its own and knows nothing about Flink.
  */
 public final class IncidentStateMachine {
 
@@ -35,7 +37,8 @@ public final class IncidentStateMachine {
 
     /**
      * Judges one reading against the edge's state. A null state means no
-     * reading has reached this serial yet.
+     * reading has reached this serial yet. A reading older than the last one
+     * applied is dropped.
      */
     public static Outcome apply(IncidentState state, Reading reading) {
         Objects.requireNonNull(reading, "reading");
@@ -43,153 +46,124 @@ public final class IncidentStateMachine {
         if (known.device().isLate(reading.observedAt())) {
             return Outcome.late(known);
         }
-        DeviceState device = known.device().observed(reading.observedAt(), reading.company());
-        return switch (reading.deviceStatus()) {
-            case OUTAGE -> whileOffline(device, known.links(), reading);
-            case HEALTHY -> whileHealthy(device, known.links(), reading);
-            case NOT_MONITORED -> whileNotMonitored(device, known.links());
-        };
-    }
-
-    /**
-     * Opens every hold whose deadline has passed by {@code at}, naming the
-     * company of the last reading applied. This is what the event-time timer
-     * calls, so it reports the device before its links.
-     */
-    public static Outcome openDue(IncidentState state, Instant at) {
-        Objects.requireNonNull(state, "state");
-        Objects.requireNonNull(at, "at");
-        DeviceState device = state.device();
+        Instant at = reading.observedAt();
+        boolean connected = reading.deviceStatus() == DeviceStatus.HEALTHY;
         List<Incident> incidents = new ArrayList<>();
-        if (device.hold() != null && device.hold().dueAt(at)) {
-            Hold opened = device.hold().opened();
-            incidents.add(deviceIncident(device, opened, at));
-            device = device.withHold(opened);
+
+        DeviceState device = known.device().observed(at, reading.company());
+        device = device.withHold(step(device, null, device.hold(), deviceSignal(reading), incidents));
+        if (connected) {
+            device = device.recovered(stateChangedAt(reading));
         }
-        Map<String, Hold> links = new LinkedHashMap<>();
-        for (Map.Entry<String, Hold> link : state.links().entrySet()) {
-            Hold hold = link.getValue();
-            if (hold.dueAt(at)) {
-                hold = hold.opened();
-                incidents.add(linkIncident(device, link.getKey(), hold, at));
+
+        Map<String, Hold> links = new LinkedHashMap<>(known.links());
+        if (connected) {
+            for (Link link : reading.links()) {
+                Signal signal = linkSignal(device, link, at);
+                if (signal != null) {
+                    String name = link.interfaceName();
+                    put(links, name, step(device, name, links.get(name), signal, incidents));
+                }
             }
-            links.put(link.getKey(), hold);
+        } else {
+            // An offline device speaks for its links, and a never-activated one
+            // is not monitored, so every link hold is cancelled: pending ones
+            // are dropped, open ones stay open.
+            for (Map.Entry<String, Hold> link : known.links().entrySet()) {
+                put(links, link.getKey(),
+                        step(device, link.getKey(), link.getValue(), Signal.cancel(at), incidents));
+            }
         }
         return Outcome.of(new IncidentState(device, links), incidents);
     }
 
-    private static Outcome whileOffline(
-            DeviceState device, Map<String, Hold> links, Reading reading) {
+    /**
+     * Fires the timer at {@code at} for the device and every link, which opens
+     * each hold whose deadline has passed. Incidents name the company of the
+     * last reading applied, and the device comes before its links.
+     */
+    public static Outcome openDue(IncidentState state, Instant at) {
+        Objects.requireNonNull(state, "state");
+        Objects.requireNonNull(at, "at");
         List<Incident> incidents = new ArrayList<>();
-        Hold hold = device.hold() == null
-                ? Hold.pending(stateChangedAt(reading), DEVICE_HOLD)
-                : device.hold();
-        if (hold.dueAt(reading.observedAt())) {
-            hold = hold.opened();
-            incidents.add(deviceIncident(device, hold, reading.observedAt()));
+        DeviceState device = state.device();
+        device = device.withHold(step(device, null, device.hold(), Signal.timer(at), incidents));
+        Map<String, Hold> links = new LinkedHashMap<>();
+        for (Map.Entry<String, Hold> link : state.links().entrySet()) {
+            put(links, link.getKey(),
+                    step(device, link.getKey(), link.getValue(), Signal.timer(at), incidents));
         }
-        // The device outage is the root cause, so a link still on hold is
-        // dropped without a word and the reading's link statuses, which the
-        // vendor reports as UNKNOWN, start no new hold. A link incident that
-        // was already open stays open rather than be falsely resolved.
-        return Outcome.of(
-                new IncidentState(device.withHold(hold), withoutPendingHolds(links)), incidents);
+        return Outcome.of(new IncidentState(device, links), incidents);
     }
 
-    private static Outcome whileHealthy(
-            DeviceState device, Map<String, Hold> links, Reading reading) {
-        List<Incident> incidents = new ArrayList<>();
-        Hold hold = device.hold();
-        if (hold != null) {
-            // A recovery at or past the deadline is the first news of an outage
-            // that outlasted the hold, so it is both opened and resolved.
-            boolean outlastedTheHold =
-                    reading.edgeStateTime() != null && hold.dueAt(reading.edgeStateTime());
-            if (outlastedTheHold) {
-                incidents.add(deviceIncident(device, hold.opened(), reading.observedAt()));
-            }
-            if (hold.isOpen() || outlastedTheHold) {
-                incidents.add(Incident.resolved(
-                        IncidentType.DEVICE_OUTAGE, device.serialNumber(), null,
-                        hold.startedAt(), reading.observedAt(), device.company()));
-            }
+    /** What a reading says about the device. */
+    private static Signal deviceSignal(Reading reading) {
+        Instant at = reading.observedAt();
+        return switch (reading.deviceStatus()) {
+            case OUTAGE -> Signal.bad(at, stateChangedAt(reading));
+            case HEALTHY -> Signal.good(at, reading.edgeStateTime());
+            case NOT_MONITORED -> Signal.cancel(at);
+        };
+    }
+
+    /**
+     * What a reading of a connected device says about one link, or null when it
+     * says nothing. A failed link is held from no earlier than the device's
+     * recovery. A link reports no recovery time, so a stable link can only
+     * resolve an incident already open, never open one.
+     */
+    private static Signal linkSignal(DeviceState device, Link link, Instant at) {
+        return switch (link.linkStatus()) {
+            case FAILED -> Signal.bad(at, device.earliestLinkStart(
+                    link.lastActive() == null ? at : link.lastActive()));
+            case HEALTHY -> Signal.good(at, null);
+            case UNKNOWN -> null;
+        };
+    }
+
+    /**
+     * Steps the device ({@code interfaceName} null) or one link through the
+     * transition table, adds the incidents it emits, and returns its new hold,
+     * which is null once it is healthy.
+     */
+    private static Hold step(
+            DeviceState device, String interfaceName, Hold hold, Signal signal, List<Incident> incidents) {
+        Duration period = interfaceName == null ? DEVICE_HOLD : LINK_HOLD;
+        Phase from = hold == null ? Phase.HEALTHY : hold.phase();
+        Transition transition = Transition.next(from, Input.of(signal, hold, period));
+
+        // The hold the transition is about: the one already running, or the one
+        // a first bad signal starts.
+        Hold subject = hold != null || signal.kind() != Signal.Kind.BAD
+                ? hold
+                : Hold.pending(signal.since(), period);
+        for (IncidentEvent event : transition.emits()) {
+            incidents.add(incident(device, interfaceName, subject, event, signal.at()));
         }
-        // Every healthy reading says when the device became connected, so it is
-        // the floor for a link hold whatever happened before it. Taking it only
-        // when a hold was running would lose the floor whenever a reading in
-        // between cancelled that hold, such as a never-activated one.
-        DeviceState healthy = device.recovered(stateChangedAt(reading));
-        Map<String, Hold> updated = new LinkedHashMap<>(links);
-        for (Link link : reading.links()) {
-            judge(healthy, updated, link, reading, incidents);
+        return switch (transition.to()) {
+            case HEALTHY -> null;
+            case PENDING -> subject;
+            case OPEN -> subject.opened();
+        };
+    }
+
+    private static Incident incident(
+            DeviceState device, String interfaceName, Hold hold, IncidentEvent event, Instant at) {
+        IncidentType type = interfaceName == null ? IncidentType.DEVICE_OUTAGE : IncidentType.LINK_FAILURE;
+        return switch (event) {
+            case OPENED -> Incident.opened(
+                    type, device.serialNumber(), interfaceName, hold.startedAt(), at, device.company());
+            case RESOLVED -> Incident.resolved(
+                    type, device.serialNumber(), interfaceName, hold.startedAt(), at, device.company());
+        };
+    }
+
+    private static void put(Map<String, Hold> links, String interfaceName, Hold hold) {
+        if (hold == null) {
+            links.remove(interfaceName);
+        } else {
+            links.put(interfaceName, hold);
         }
-        return Outcome.of(new IncidentState(healthy, updated), incidents);
-    }
-
-    private static Outcome whileNotMonitored(DeviceState device, Map<String, Hold> links) {
-        // Never activated is nothing to judge: pending holds are dropped
-        // silently and it is not a recovery, so an open incident stays open
-        // until the device is seen connected.
-        Hold hold = device.hold() != null && device.hold().isOpen() ? device.hold() : null;
-        return Outcome.of(
-                new IncidentState(device.withHold(hold), withoutPendingHolds(links)), List.of());
-    }
-
-    private static void judge(
-            DeviceState device, Map<String, Hold> links, Link link, Reading reading,
-            List<Incident> incidents) {
-        switch (link.linkStatus()) {
-            case FAILED -> {
-                Hold hold = links.get(link.interfaceName());
-                if (hold == null) {
-                    hold = Hold.pending(
-                            device.earliestLinkStart(lastActive(link, reading)), LINK_HOLD);
-                }
-                if (hold.dueAt(reading.observedAt())) {
-                    hold = hold.opened();
-                    incidents.add(
-                            linkIncident(device, link.interfaceName(), hold, reading.observedAt()));
-                }
-                links.put(link.interfaceName(), hold);
-            }
-            case HEALTHY -> {
-                // A link reports no recovery time, so a healthy link can only
-                // cancel a pending hold silently.
-                Hold hold = links.remove(link.interfaceName());
-                if (hold != null && hold.isOpen()) {
-                    incidents.add(Incident.resolved(
-                            IncidentType.LINK_FAILURE, device.serialNumber(), link.interfaceName(),
-                            hold.startedAt(), reading.observedAt(), device.company()));
-                }
-            }
-            // A link is UNKNOWN only while its device speaks for it, so it says
-            // nothing about the link either way.
-            case UNKNOWN -> {
-            }
-        }
-    }
-
-    private static Incident deviceIncident(DeviceState device, Hold hold, Instant openedAt) {
-        return Incident.opened(
-                IncidentType.DEVICE_OUTAGE, device.serialNumber(), null,
-                hold.startedAt(), openedAt, device.company());
-    }
-
-    private static Incident linkIncident(
-            DeviceState device, String interfaceName, Hold hold, Instant openedAt) {
-        return Incident.opened(
-                IncidentType.LINK_FAILURE, device.serialNumber(), interfaceName,
-                hold.startedAt(), openedAt, device.company());
-    }
-
-    private static Map<String, Hold> withoutPendingHolds(Map<String, Hold> links) {
-        Map<String, Hold> open = new LinkedHashMap<>();
-        for (Map.Entry<String, Hold> link : links.entrySet()) {
-            if (link.getValue().isOpen()) {
-                open.put(link.getKey(), link.getValue());
-            }
-        }
-        return open;
     }
 
     /**
@@ -199,9 +173,5 @@ public final class IncidentStateMachine {
      */
     private static Instant stateChangedAt(Reading reading) {
         return reading.edgeStateTime() == null ? reading.observedAt() : reading.edgeStateTime();
-    }
-
-    private static Instant lastActive(Link link, Reading reading) {
-        return link.lastActive() == null ? reading.observedAt() : link.lastActive();
     }
 }

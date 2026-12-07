@@ -20,6 +20,11 @@ public record Hold(Phase phase, Instant startedAt, Instant deadline) implements 
         Objects.requireNonNull(phase, "phase");
         Objects.requireNonNull(startedAt, "startedAt");
         Objects.requireNonNull(deadline, "deadline");
+        if (phase == Phase.HEALTHY) {
+            throw new IllegalArgumentException(
+                    "a hold cannot be HEALTHY: a healthy device or link has no hold at all,"
+                            + " so store nothing for it instead.");
+        }
         if (deadline.isBefore(startedAt)) {
             throw new IllegalArgumentException(
                     "hold deadline " + deadline + " is before its start " + startedAt
@@ -38,13 +43,9 @@ public record Hold(Phase phase, Instant startedAt, Instant deadline) implements 
         return phase == Phase.PENDING;
     }
 
-    public boolean isOpen() {
-        return phase == Phase.OPEN;
-    }
-
-    /** True when this hold is still pending and {@code at} has reached its deadline. */
-    public boolean dueAt(Instant at) {
-        return isPending() && !at.isBefore(deadline);
+    /** True once {@code at} has reached this hold's deadline. */
+    public boolean reachedBy(Instant at) {
+        return !at.isBefore(deadline);
     }
 
     /** The same hold reported as an incident, keeping its start and deadline. */
