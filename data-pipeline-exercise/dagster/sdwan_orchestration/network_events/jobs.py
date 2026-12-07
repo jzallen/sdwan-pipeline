@@ -147,11 +147,11 @@ def network_events_published(
     seconds = round(monotonic() - started, 1)
     return dg.MaterializeResult(
         metadata={"records": len(records), "poll_seconds": seconds},
-        check_results=[_poll_duration_check(config.host, seconds)],
+        check_results=[poll_duration_check(config.host, seconds)],
     )
 
 
-def _poll_duration_check(host: str, seconds: float) -> dg.AssetCheckResult:
+def poll_duration_check(host: str, seconds: float) -> dg.AssetCheckResult:
     within = seconds <= POLL_INTERVAL_SECONDS
     return dg.AssetCheckResult(
         check_name=POLL_CHECK_NAME,
