@@ -26,11 +26,15 @@ Every tick polls every listed host, whether or not the host's previous run
 has finished, so a slow host never delays a reading of its own or another
 host. The vendor call's 240 s timeout and the publisher's 30 s flush already
 bound a run to about four and a half minutes, so a host has at most two runs
-in flight. A run that takes longer than the three minutes between ticks says
-so through the `polled_within_three_minutes` check, at warning severity: a
-slow poll points at the vendor or at a large batch, not at this pipeline, and
-the reading it published is still valid. The sensor also logs each host it
-polls while an earlier run of that host is still in flight.
+in flight. Each run records how long it took as `poll_seconds` metadata, and
+the sensor logs each host it polls while an earlier run of that host is still
+in flight. There is no check on the duration: `host_3` takes the full three
+minutes by design, so a warning would fire on every one of its runs and say
+nothing.
+
+Each tick tags all of its run requests with the same `poll_tick` value, so one
+tick's three runs are one filter away from each other in the UI even though
+they are separate runs with no run key.
 
 This module must not use `from __future__ import annotations`. Dagster 1.13
 compares the `context` annotation with its context classes without resolving
@@ -38,6 +42,7 @@ it, so a string annotation fails at import with "Cannot annotate `context`
 parameter with type dg.AssetExecutionContext".
 """
 
+from datetime import datetime, timezone
 from time import monotonic
 
 import dagster as dg
@@ -51,16 +56,23 @@ from sdwan_orchestration.vendor_api.schemas import VendorHost
 POLL_INTERVAL_SECONDS = 180
 """The poll cadence: a consumer sees a device's state change within a few
 minutes of the vendor seeing it. A sensor counts it from the end of its last
-tick, so ticks drift by the time a tick takes. A run that takes longer than
-this fails the `polled_within_three_minutes` check."""
-
-POLL_CHECK_NAME = "polled_within_three_minutes"
+tick, so ticks drift by the time a tick takes."""
 
 POLL_JOB_NAME = "network_events_poll"
 
 HOST_TAG = "host"
 """The run tag that says which vendor host a run polls, for filtering runs in
 the UI."""
+
+TICK_TAG = "poll_tick"
+"""The run tag that says which tick asked for a run: the tick's UTC time, to
+the second, as ISO-8601.
+
+Every run request of one sensor evaluation carries the same value, so the Runs
+page shows one tick's runs together under `poll_tick=2026-12-07T05:04:27+00:00`.
+A run key would not do this: the runs of one tick are one per host, and a key
+is per run.
+"""
 
 PARTITION_TAG = "dagster/partition"
 """The tag Dagster puts on every partitioned run, naming its partition.
@@ -117,16 +129,6 @@ class PolledHost(dg.Config):
         "One network-events record per device of one vendor host, enriched "
         "from the stored company inventory and published as one batch."
     ),
-    check_specs=[
-        dg.AssetCheckSpec(
-            POLL_CHECK_NAME,
-            asset="network_events_published",
-            description=(
-                "Warns when reading and publishing a host took longer than the "
-                "three minutes between ticks."
-            ),
-        )
-    ],
 )
 def network_events_published(
     context: dg.AssetExecutionContext,
@@ -135,8 +137,7 @@ def network_events_published(
     vendor_api: VendorApiResource,
     network_events_publisher: NetworkEventsPublisherResource,
 ) -> dg.MaterializeResult:
-    """Read the configured host once, publish its records as one batch, and
-    say whether that fit in one tick."""
+    """Read the configured host once and publish its records as one batch."""
     started = monotonic()
     records = NetworkEventGenerator(
         vendor_api.fetch_host_devices(config.to_vendor_host()),
@@ -147,22 +148,6 @@ def network_events_published(
     seconds = round(monotonic() - started, 1)
     return dg.MaterializeResult(
         metadata={"records": len(records), "poll_seconds": seconds},
-        check_results=[poll_duration_check(config.host, seconds)],
-    )
-
-
-def poll_duration_check(host: str, seconds: float) -> dg.AssetCheckResult:
-    within = seconds <= POLL_INTERVAL_SECONDS
-    return dg.AssetCheckResult(
-        check_name=POLL_CHECK_NAME,
-        passed=within,
-        severity=dg.AssetCheckSeverity.WARN,
-        metadata={"poll_seconds": seconds},
-        description=(
-            f"{host} took {seconds:g} s, "
-            f"{'within' if within else 'over'} the {POLL_INTERVAL_SECONDS} s "
-            "between ticks."
-        ),
     )
 
 
@@ -175,10 +160,28 @@ network_events_poll_job = dg.define_asset_job(
 selects."""
 
 
-def _run_request(entry: VendorHost) -> dg.RunRequest:
+def _now() -> datetime:
+    """The clock the sensor reads, in one place so a test replaces it.
+
+    Patched rather than injected: Dagster builds the sensor's arguments itself,
+    and reading the clock is not worth a resource of its own.
+    """
+    return datetime.now(timezone.utc)
+
+
+def tick_tag_value(moment: datetime) -> str:
+    """`moment` as the `poll_tick` tag reads it: UTC, ISO-8601, to the second.
+
+    Seconds are enough to tell two ticks apart, since ticks are three minutes
+    apart, and they keep the value short enough to read in a filter.
+    """
+    return moment.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _run_request(entry: VendorHost, tick: str) -> dg.RunRequest:
     return dg.RunRequest(
         partition_key=entry["host"],
-        tags={HOST_TAG: entry["host"]},
+        tags={HOST_TAG: entry["host"], TICK_TAG: tick},
         run_config=dg.RunConfig(
             ops={network_events_published.op.name: PolledHost.from_vendor_host(entry)}
         ),
@@ -212,7 +215,9 @@ def network_events_poll_sensor(
 ) -> dg.SensorResult:
     """One run request per listed host, or a skip saying why there is none.
 
-    No run key: every tick is a new snapshot of every host.
+    No run key: every tick is a new snapshot of every host. The tick's own
+    runs share one `poll_tick` tag instead, read from the clock once per
+    evaluation.
     """
     if context.instance.get_latest_materialization_event(company_inventory.key) is None:
         return dg.SensorResult(
@@ -240,7 +245,8 @@ def network_events_poll_sensor(
 
     if not hosts:
         return dg.SensorResult(skip_reason="GET /vendor/hosts listed no host.")
+    tick = tick_tag_value(_now())
     return dg.SensorResult(
-        run_requests=[_run_request(entry) for entry in hosts],
+        run_requests=[_run_request(entry, tick) for entry in hosts],
         dynamic_partitions_requests=partition_requests,
     )

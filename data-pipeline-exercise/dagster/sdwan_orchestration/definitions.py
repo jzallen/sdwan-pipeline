@@ -5,8 +5,8 @@ Each package keeps its own `definitions` module, and this module merges them.
 This module also registers `default_automation_condition_sensor`, which
 evaluates the automation conditions of every asset in the code location.
 Dagster 1.13 creates that sensor automatically, but stopped, and dagster.yaml
-doesn't turn it on, so `AutomationCondition.on_missing()` would never fire
-until someone started the sensor in the UI. Declaring it under the same name
+doesn't turn it on, so the `company_inventory` automation condition would
+never fire until someone started the sensor in the UI. Declaring it under the same name
 replaces the stopped default with a running one. It lives here, not in a
 package, because it targets every asset and two packages declaring the same
 sensor name would collide.

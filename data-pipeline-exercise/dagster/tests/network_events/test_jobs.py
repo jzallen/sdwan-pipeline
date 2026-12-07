@@ -12,15 +12,22 @@ rather than here; `test_enrichment.py` and `test_publisher.py` cover the code
 it calls.
 """
 
+from datetime import datetime, timezone
+
 import dagster as dg
 import pytest
 
 from sdwan_orchestration.network_events.jobs import (
     PolledHost,
     network_events_poll_sensor,
-    poll_duration_check,
 )
 from sdwan_orchestration.vendor_api.schemas import VendorHost
+
+TICK_MOMENT = datetime(2026, 12, 7, 5, 4, 27, tzinfo=timezone.utc)
+"""The instant every tick in this module reads from the clock."""
+
+TICK = "2026-12-07T05:04:27+00:00"
+"""`TICK_MOMENT` as the `poll_tick` tag spells it."""
 
 HOST_1: VendorHost = {
     "host": "host_1",
@@ -60,6 +67,14 @@ def instance():
         yield instance
 
 
+@pytest.fixture(autouse=True)
+def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every tick reads `TICK_MOMENT`, so its run requests' tags are stable."""
+    monkeypatch.setattr(
+        "sdwan_orchestration.network_events.jobs._now", lambda: TICK_MOMENT
+    )
+
+
 @pytest.fixture
 def stocked_instance(instance: dg.DagsterInstance) -> dg.DagsterInstance:
     """An instance where `company_inventory` has been stored once."""
@@ -76,7 +91,7 @@ def _tick(instance: dg.DagsterInstance, vendor_api: StubVendorApi) -> dg.SensorR
 def _poll_request(entry: VendorHost) -> dg.RunRequest:
     return dg.RunRequest(
         partition_key=entry["host"],
-        tags={"host": entry["host"]},
+        tags={"host": entry["host"], "poll_tick": TICK},
         run_config=dg.RunConfig(
             ops={
                 "network_events_published": PolledHost(
@@ -243,24 +258,4 @@ def test_network_events_poll_sensor__no_host_listed__skips_the_tick_saying_so(
 ) -> None:
     assert _tick(stocked_instance, StubVendorApi([])) == dg.SensorResult(
         skip_reason="GET /vendor/hosts listed no host."
-    )
-
-
-def test_poll_duration_check__within_three_minutes__passes() -> None:
-    assert poll_duration_check("host_1", 180.0) == dg.AssetCheckResult(
-        check_name="polled_within_three_minutes",
-        passed=True,
-        severity=dg.AssetCheckSeverity.WARN,
-        metadata={"poll_seconds": 180.0},
-        description="host_1 took 180 s, within the 180 s between ticks.",
-    )
-
-
-def test_poll_duration_check__over_three_minutes__fails_as_a_warning() -> None:
-    assert poll_duration_check("host_3", 207.4) == dg.AssetCheckResult(
-        check_name="polled_within_three_minutes",
-        passed=False,
-        severity=dg.AssetCheckSeverity.WARN,
-        metadata={"poll_seconds": 207.4},
-        description="host_3 took 207.4 s, over the 180 s between ticks.",
     )

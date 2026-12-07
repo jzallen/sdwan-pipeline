@@ -73,7 +73,11 @@ def test_company_inventory__materialized__shows_its_row_count_in_the_ui_as_entri
 
 def test_company_inventory__defined__refreshes_itself_when_it_is_missing() -> None:
     assert company_inventory.automation_conditions_by_key == {
-        dg.AssetKey(["company_inventory"]): dg.AutomationCondition.on_missing()
+        dg.AssetKey(["company_inventory"]): (
+            dg.AutomationCondition.missing()
+            & ~dg.AutomationCondition.in_progress()
+            & ~dg.AutomationCondition.execution_failed()
+        )
     }
 
 

@@ -32,7 +32,9 @@ A run that would go over its limit is skipped, not queued, because a queued snap
 ### What we publish for a serial with no company row, and for a company row with no vendor edge
 
 - **Vendor serial with no company row (index 19 on each host):** published with `inventoryMatched: false` and `company: null`. The device's health is still real, and a consumer can still open incidents for it.
-- **Company row with no vendor edge (`COMPANY-ONLY-*`):** not published to `network-events`, because there is no state to report. A Dagster asset check on each run lists these serials as a data-quality warning.
+- **Company row with no vendor edge (`COMPANY-ONLY-*`):** not published to `network-events`, because there is no state to report. Nothing flags these rows yet.
+  - No Dagster check flags them, because no single point in the producer sees every host's serials. `GET /vendor/hosts` lists hosts, not serials, so the sensor can't compare it with the inventory. Each poll run sees only its own host's devices. A daily check would need its own host list, which can disagree with a later tick's (a new `host_4`, say) and flag rows that are fine.
+  - A possible later solution: the inventory refresh publishes its rows to a compacted `company-inventory` topic, and a Flink job joins it with `network-events`. A row with no reading for its serial within a window goes to a new topic of unmatched records, where it can be monitored or given a consumer. The same job can route readings with `inventoryMatched: false` to that topic. A device on a newly listed host starts appearing in readings and drops out of the unmatched set on its own.
 
 ### Whether a tick publishes a full snapshot or only a change
 
@@ -95,7 +97,8 @@ New fields can be added at any time. Removing a field or changing what it means 
 | Publish only changes | Needs state in Dagster. Consumers lose the healthy readings that cancel pending timers. A lost message means a missed state change. |
 | Separate device and link records | Their order across records is not guaranteed, so a link timer could start before the device-offline record arrives. |
 | Fetch inventory on every run | Inventory must be treated as expensive to call and rarely changing. Fetching it every run adds cost for no gain. |
-| Publish `COMPANY-ONLY-*` rows as events | They have no vendor state, so they'd be noise to consumers. They belong in a data-quality check. |
+| Publish `COMPANY-ONLY-*` rows as events | They have no vendor state, so they'd be noise to consumers. |
+| A Dagster data-quality check for `COMPANY-ONLY-*` rows | No single point in the producer sees every host's serials, and a check with its own host list can disagree with a later tick's and raise false positives. |
 
 ## Consequences
 
@@ -108,6 +111,7 @@ New fields can be added at any time. Removing a field or changing what it means 
 
 - [ ] Retry with backoff on a vendor 5xx or timeout, still inside the 3-minute window
 - [ ] Register a schema (Avro or JSON Schema) for `network-events`
+- [ ] Stream records unmatched to inventory from Flink (see the `COMPANY-ONLY-*` decision above)
 - [ ] Add a freshness check that alerts when a host hasn't published for more than 2 ticks
 
 ## Assumptions
