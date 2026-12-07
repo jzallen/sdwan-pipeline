@@ -95,6 +95,15 @@ class NetworkEventGenerator:
         self._inventory = inventory
         self._run_id = run_id
 
+    def __len__(self) -> int:
+        """How many records the snapshot yields, known before any is built.
+
+        One per edge, since no edge is dropped, so a publisher can skip an
+        empty batch or count a failed one without drawing the records into a
+        list.
+        """
+        return len(self._devices["edges"])
+
     def __iter__(self) -> Iterator[NetworkEventRecord]:
         for edge_record in self._devices["edges"]:
             yield self._record(edge_record)

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from types import TracebackType
 from typing import Protocol
@@ -81,6 +81,18 @@ class Producer(Protocol):
 
 
 ProducerFactory = Callable[[], Producer]
+
+
+class RecordBatch(Protocol):
+    """A batch that knows its size before it is drawn.
+
+    `NetworkEventGenerator` is one: it builds each record as it is drawn, so a
+    batch is never held in memory whole. A list is one too.
+    """
+
+    def __len__(self) -> int: ...
+
+    def __iter__(self) -> Iterator[NetworkEventRecord]: ...
 
 
 class BatchDeliveryContext:
@@ -163,8 +175,14 @@ class NetworkEventsPublisher:
             topic,
         )
 
-    def publish(self, records: list[NetworkEventRecord]) -> None:
-        if not records:
+    def publish(self, records: RecordBatch) -> None:
+        """Produce each record as it is drawn, then flush once.
+
+        The size is read before drawing, so an empty batch opens no
+        connection. A record that fails to build stops the batch inside the
+        delivery context, which raises `NetworkEventsPublishError` from it.
+        """
+        if not len(records):
             return
         delivery_context = self._delivery_context_factory(self._topic, len(records))
         with delivery_context as report_delivery:

@@ -804,6 +804,28 @@ def test_handles_snapshot__two_edges__one_record_per_edge_in_vendor_order(
     ]
 
 
+def test_handles_snapshot__five_edges__has_a_length_of_five(
+    devices: VendorDevicesResponse, inventory: InventoryIndex
+) -> None:
+    assert len(NetworkEventGenerator(devices, inventory, "run-1")) == 5
+
+
+def test_handles_snapshot__undeclared_edge_state__counts_it_without_building_its_record(
+    devices: VendorDevicesResponse, inventory: InventoryIndex, connected_edge: Edge
+) -> None:
+    # Building the record would raise UndeclaredVendorState, so a length read
+    # without raising was read without drawing the records.
+    devices_with_undeclared_edge_state: VendorDevicesResponse = {
+        **devices,
+        "edges": [{**connected_edge, "edgeState": cast("EdgeState", "SUSPENDED")}],
+    }
+
+    assert (
+        len(NetworkEventGenerator(devices_with_undeclared_edge_state, inventory, "run-1"))
+        == 1
+    )
+
+
 def test_handles_undeclared_state__edge_state__raises_naming_serial_and_value(
     devices: VendorDevicesResponse, inventory: InventoryIndex, connected_edge: Edge
 ) -> None:

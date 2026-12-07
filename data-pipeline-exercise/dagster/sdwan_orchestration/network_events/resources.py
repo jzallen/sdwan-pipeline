@@ -7,15 +7,14 @@ import dagster as dg
 
 from sdwan_orchestration.settings import SETTINGS
 
-from .publisher import NetworkEventsPublisher
-from .schemas import NetworkEventRecord
+from .publisher import NetworkEventsPublisher, RecordBatch
 
 
 class NetworkEventsPublisherResource(dg.ConfigurableResource):
     bootstrap_servers: str = SETTINGS.kafka_bootstrap
     topic: str = SETTINGS.network_events_topic
 
-    def publish(self, records: list[NetworkEventRecord]) -> None:
+    def publish(self, records: RecordBatch) -> None:
         self._publisher().publish(records)
 
     def _publisher(self) -> NetworkEventsPublisher:

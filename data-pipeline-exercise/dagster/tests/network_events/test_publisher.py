@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from unittest.mock import MagicMock, Mock, call
 
 import confluent_kafka
@@ -178,6 +179,62 @@ def test_publish__an_empty_batch__builds_no_producer_and_opens_no_context() -> N
     ).publish([])
 
     assert (producer_factory.mock_calls, delivery_context_factory.mock_calls) == ([], [])
+
+
+class DrawOnceBatch:
+    """A sized batch that can be drawn once, as `NetworkEventGenerator` is used."""
+
+    def __init__(self, records: list[NetworkEventRecord]) -> None:
+        self._records = records
+        self.draws = 0
+
+    def __len__(self) -> int:
+        return len(self._records)
+
+    def __iter__(self) -> Iterator[NetworkEventRecord]:
+        self.draws += 1
+        if self.draws > 1:
+            raise AssertionError("the batch was drawn twice")
+        yield from self._records
+
+
+def test_publish__a_batch_drawn_one_record_at_a_time__produces_each_record_once() -> (
+    None
+):
+    producer = Mock()
+    delivery_context_factory = MagicMock()
+    batch = DrawOnceBatch([_record("SIM-1-00001"), _record("SIM-1-00002")])
+
+    NetworkEventsPublisher(
+        lambda: producer, TOPIC, delivery_context_factory=delivery_context_factory
+    ).publish(batch)
+
+    report_delivery = delivery_context_factory.return_value.__enter__.return_value
+    assert producer.mock_calls == [
+        call.produce(
+            "network-events",
+            key="SIM-1-00001",
+            value=json.dumps(_record("SIM-1-00001")),
+            on_delivery=report_delivery,
+        ),
+        call.produce(
+            "network-events",
+            key="SIM-1-00002",
+            value=json.dumps(_record("SIM-1-00002")),
+            on_delivery=report_delivery,
+        ),
+        call.flush(30.0),
+    ]
+
+
+def test_publish__an_empty_sized_batch__never_draws_it() -> None:
+    batch = DrawOnceBatch([])
+
+    NetworkEventsPublisher(Mock(), TOPIC, delivery_context_factory=MagicMock()).publish(
+        batch
+    )
+
+    assert batch.draws == 0
 
 
 def test_publish__default_context_and_a_producer_that_never_reports__raises() -> None:
