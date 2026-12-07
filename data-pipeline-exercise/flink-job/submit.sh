@@ -24,4 +24,4 @@ fi
 done
 
 /opt/flink/bin/flink run -d -m "$REST" "$JAR"
-echo "Submitted network-events-pass-through"
+echo "Submitted network-incidents"
