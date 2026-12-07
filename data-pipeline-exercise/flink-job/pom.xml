@@ -7,7 +7,27 @@
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <flink.version>1.20.1</flink.version>
+    <!-- Jackson is bundled by the shade plugin below. Flink's own shaded
+         Jackson is an internal artifact of the runtime, so this job carries
+         its own copy and reads the `network-events` contract with it. -->
+    <jackson.version>2.18.2</jackson.version>
+    <junit.version>5.11.4</junit.version>
   </properties>
+  <dependencyManagement>
+    <dependencies>
+      <!-- The Kafka connector pulls an older jackson-core onto the compile
+           classpath. The BOM holds the version of every Jackson artifact in
+           one place, so databind and core cannot end up on different
+           versions, which fails at runtime with NoSuchMethodError. -->
+      <dependency>
+        <groupId>com.fasterxml.jackson</groupId>
+        <artifactId>jackson-bom</artifactId>
+        <version>${jackson.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
   <dependencies>
     <dependency>
       <groupId>org.apache.flink</groupId>
@@ -25,10 +45,29 @@
       <artifactId>flink-connector-kafka</artifactId>
       <version>3.3.0-1.20</version>
     </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.datatype</groupId>
+      <artifactId>jackson-datatype-jsr310</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
   <build>
     <finalName>network-incidents-pass-through</finalName>
     <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.5.2</version>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-shade-plugin</artifactId>
