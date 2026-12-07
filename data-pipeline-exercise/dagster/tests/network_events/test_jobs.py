@@ -13,6 +13,7 @@ it calls.
 """
 
 from datetime import datetime, timezone
+from unittest import mock
 
 import dagster as dg
 import pytest
@@ -22,6 +23,7 @@ from sdwan_orchestration.network_events.jobs import (
     network_events_poll_sensor,
 )
 from sdwan_orchestration.vendor_api.schemas import VendorHost
+from tests.conftest import MockVendorApi
 
 TICK_MOMENT = datetime(2026, 12, 7, 5, 4, 27, tzinfo=timezone.utc)
 """The instant every tick in this module reads from the clock."""
@@ -49,18 +51,6 @@ HOST_3: VendorHost = {
 }
 
 
-class StubVendorApi:
-    """`list_hosts`, the only vendor call the sensor makes, counting its calls."""
-
-    def __init__(self, hosts: list[VendorHost]) -> None:
-        self.hosts = hosts
-        self.list_hosts_calls = 0
-
-    def list_hosts(self) -> list[VendorHost]:
-        self.list_hosts_calls += 1
-        return self.hosts
-
-
 @pytest.fixture
 def instance():
     with dg.instance_for_test() as instance:
@@ -82,7 +72,7 @@ def stocked_instance(instance: dg.DagsterInstance) -> dg.DagsterInstance:
     return instance
 
 
-def _tick(instance: dg.DagsterInstance, vendor_api: StubVendorApi) -> dg.SensorResult:
+def _tick(instance: dg.DagsterInstance, vendor_api: MockVendorApi) -> dg.SensorResult:
     return network_events_poll_sensor(
         dg.build_sensor_context(instance=instance, resources={"vendor_api": vendor_api})
     )
@@ -118,13 +108,14 @@ def _add_poll_run(
 
 
 def test_network_events_poll_sensor__inventory_never_stored__skips_without_listing_hosts(
-    instance: dg.DagsterInstance,
+    instance: dg.DagsterInstance, vendor_api: MockVendorApi
 ) -> None:
-    vendor_api = StubVendorApi([HOST_1, HOST_2, HOST_3])
+    with mock.patch.object(
+        vendor_api, "list_hosts", wraps=vendor_api.list_hosts
+    ) as list_hosts:
+        result = _tick(instance, vendor_api)
 
-    result = _tick(instance, vendor_api)
-
-    assert (result, vendor_api.list_hosts_calls) == (
+    assert (result, list_hosts.call_count) == (
         dg.SensorResult(
             skip_reason="company_inventory has not been materialized yet, so a "
             "poll run would have no inventory to load."
@@ -134,9 +125,11 @@ def test_network_events_poll_sensor__inventory_never_stored__skips_without_listi
 
 
 def test_network_events_poll_sensor__first_tick__adds_every_listed_host_and_polls_each(
-    stocked_instance: dg.DagsterInstance,
+    stocked_instance: dg.DagsterInstance, vendor_api: MockVendorApi
 ) -> None:
-    result = _tick(stocked_instance, StubVendorApi([HOST_1, HOST_2, HOST_3]))
+    vendor_api.hosts_response = [HOST_1, HOST_2, HOST_3]
+
+    result = _tick(stocked_instance, vendor_api)
 
     assert result == dg.SensorResult(
         run_requests=[_poll_request(HOST_1), _poll_request(HOST_2), _poll_request(HOST_3)],
@@ -147,21 +140,23 @@ def test_network_events_poll_sensor__first_tick__adds_every_listed_host_and_poll
 
 
 def test_network_events_poll_sensor__a_tick__lists_the_hosts_once(
-    stocked_instance: dg.DagsterInstance,
+    stocked_instance: dg.DagsterInstance, vendor_api: MockVendorApi
 ) -> None:
-    vendor_api = StubVendorApi([HOST_1, HOST_2, HOST_3])
+    with mock.patch.object(
+        vendor_api, "list_hosts", wraps=vendor_api.list_hosts
+    ) as list_hosts:
+        _tick(stocked_instance, vendor_api)
 
-    _tick(stocked_instance, vendor_api)
-
-    assert vendor_api.list_hosts_calls == 1
+    list_hosts.assert_called_once_with()
 
 
 def test_network_events_poll_sensor__a_newly_listed_host__adds_only_that_host(
-    stocked_instance: dg.DagsterInstance,
+    stocked_instance: dg.DagsterInstance, vendor_api: MockVendorApi
 ) -> None:
+    vendor_api.hosts_response = [HOST_1, HOST_2, HOST_3]
     stocked_instance.add_dynamic_partitions("vendor_hosts", ["host_1", "host_2"])
 
-    result = _tick(stocked_instance, StubVendorApi([HOST_1, HOST_2, HOST_3]))
+    result = _tick(stocked_instance, vendor_api)
 
     assert result == dg.SensorResult(
         run_requests=[_poll_request(HOST_1), _poll_request(HOST_2), _poll_request(HOST_3)],
@@ -172,11 +167,12 @@ def test_network_events_poll_sensor__a_newly_listed_host__adds_only_that_host(
 
 
 def test_network_events_poll_sensor__a_host_no_longer_listed__is_not_polled(
-    stocked_instance: dg.DagsterInstance,
+    stocked_instance: dg.DagsterInstance, vendor_api: MockVendorApi
 ) -> None:
+    vendor_api.hosts_response = [HOST_1, HOST_3]
     stocked_instance.add_dynamic_partitions("vendor_hosts", ["host_1", "host_2", "host_3"])
 
-    result = _tick(stocked_instance, StubVendorApi([HOST_1, HOST_3]))
+    result = _tick(stocked_instance, vendor_api)
 
     assert result == dg.SensorResult(
         run_requests=[_poll_request(HOST_1), _poll_request(HOST_3)],
@@ -185,8 +181,9 @@ def test_network_events_poll_sensor__a_host_no_longer_listed__is_not_polled(
 
 
 def test_network_events_poll_sensor__earlier_runs_in_flight__still_polls_every_host(
-    stocked_instance: dg.DagsterInstance,
+    stocked_instance: dg.DagsterInstance, vendor_api: MockVendorApi
 ) -> None:
+    vendor_api.hosts_response = [HOST_1, HOST_2, HOST_3]
     stocked_instance.add_dynamic_partitions("vendor_hosts", ["host_1", "host_2", "host_3"])
     for run_id in [
         "33333333-3333-4333-8333-333333333331",
@@ -199,7 +196,7 @@ def test_network_events_poll_sensor__earlier_runs_in_flight__still_polls_every_h
             {"dagster/partition": "host_3", "host": "host_3"},
         )
 
-    result = _tick(stocked_instance, StubVendorApi([HOST_1, HOST_2, HOST_3]))
+    result = _tick(stocked_instance, vendor_api)
 
     assert result == dg.SensorResult(
         run_requests=[_poll_request(HOST_1), _poll_request(HOST_2), _poll_request(HOST_3)],
@@ -208,8 +205,11 @@ def test_network_events_poll_sensor__earlier_runs_in_flight__still_polls_every_h
 
 
 def test_network_events_poll_sensor__earlier_runs_in_flight__logs_each_overlapping_host(
-    stocked_instance: dg.DagsterInstance, capsys: pytest.CaptureFixture[str]
+    stocked_instance: dg.DagsterInstance,
+    vendor_api: MockVendorApi,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    vendor_api.hosts_response = [HOST_1, HOST_2, HOST_3]
     # host_1's run came from a backfill, so it has Dagster's partition tag but
     # no `host` tag. host_2's run is finished, and the other job's run is not a
     # poll, so neither is logged.
@@ -239,7 +239,7 @@ def test_network_events_poll_sensor__earlier_runs_in_flight__logs_each_overlappi
         job_name="company_inventory_refresh",
     )
 
-    _tick(stocked_instance, StubVendorApi([HOST_1, HOST_2, HOST_3]))
+    _tick(stocked_instance, vendor_api)
 
     # Dagster's tick logger writes to stderr only, so pytest's caplog never
     # sees it; the INFO lines are read from there, without their prefix.
@@ -254,8 +254,10 @@ def test_network_events_poll_sensor__earlier_runs_in_flight__logs_each_overlappi
 
 
 def test_network_events_poll_sensor__no_host_listed__skips_the_tick_saying_so(
-    stocked_instance: dg.DagsterInstance,
+    stocked_instance: dg.DagsterInstance, vendor_api: MockVendorApi
 ) -> None:
-    assert _tick(stocked_instance, StubVendorApi([])) == dg.SensorResult(
+    vendor_api.hosts_response = []
+
+    assert _tick(stocked_instance, vendor_api) == dg.SensorResult(
         skip_reason="GET /vendor/hosts listed no host."
     )

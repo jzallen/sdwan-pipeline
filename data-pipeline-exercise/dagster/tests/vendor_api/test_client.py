@@ -1,16 +1,12 @@
 """What the vendor API client promises its callers.
 
-Each test states its own payloads, URLs and timeouts, so it reads on its own.
-`FakeTransport` answers only the `(url, timeout)` calls a test lists, which is
-how a test checks the request the client made.
+The `transport` fixture (tests/vendor_api/conftest.py) answers only the
+`(url, timeout)` calls it lists, which is how a test checks the request the
+client made. A test reaches a failure through a failing base URL, or edits a
+stub response in its own body.
 """
 
-import json
-from typing import Any, Callable
-from unittest.mock import Mock
-
 import pytest
-import requests
 
 from sdwan_orchestration.vendor_api.client import VendorApiClient
 from sdwan_orchestration.vendor_api.errors import (
@@ -22,74 +18,43 @@ from sdwan_orchestration.vendor_api.errors import (
     VendorApiUnreachable,
 )
 
+from .conftest import MockTransport, json_response
 
-class FakeTransport:
-    """Answers the listed `(url, timeout)` calls; any other call fails the test."""
+HOST_1 = {
+    "host": "host_1",
+    "devicesPath": "/vendor/host_1/devices",
+    "deviceCount": 1,
+    "delayMinutes": 1,
+}
 
-    def __init__(
-        self, answers: dict[tuple[str, float], Any], status_code: int = 200
-    ) -> None:
-        self._answers = answers
-        self._status_code = status_code
-
-    def __call__(self, url: str, *, timeout: float) -> Mock:
-        assert (url, timeout) in self._answers, (
-            f"the client asked for {url} with timeout {timeout}; "
-            f"this test expects one of {list(self._answers)}"
-        )
-        data = self._answers[(url, timeout)]
-        return Mock(
-            status_code=self._status_code,
-            text=json.dumps(data),
-            json=Mock(return_value=data),
-        )
-
-
-@pytest.fixture
-def fake_transport() -> Callable[..., FakeTransport]:
-    """Builds a transport answering only the `(url, timeout)` calls listed."""
-
-    def build(
-        answers: dict[tuple[str, float], Any], status_code: int = 200
-    ) -> FakeTransport:
-        return FakeTransport(answers, status_code)
-
-    return build
+EVERY_METHOD = [
+    ("list_hosts", ()),
+    ("fetch_host_devices", (HOST_1,)),
+    ("fetch_company_inventory", ()),
+]
 
 
 def test_list_hosts__default_timeout__requests_hosts_route_and_returns_its_json(
-    fake_transport: Callable[..., FakeTransport],
+    transport: MockTransport,
 ) -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=fake_transport(
-            {
-                ("http://vendor-api.test:8080/vendor/hosts", 240.0): [
-                    {
-                        "host": "host_1",
-                        "devicesPath": "/vendor/host_1/devices",
-                        "deviceCount": 100,
-                        "delayMinutes": 1,
-                    }
-                ]
-            }
-        ),
-    )
+    client = VendorApiClient(base_url="http://vendor-api.test:8080", transport=transport)
 
     assert client.list_hosts() == [
         {
             "host": "host_1",
             "devicesPath": "/vendor/host_1/devices",
-            "deviceCount": 100,
+            "deviceCount": 1,
             "delayMinutes": 1,
         }
     ]
 
 
 def test_fetch_host_devices__default_timeout__requests_devices_route_and_returns_its_json(
-    fake_transport: Callable[..., FakeTransport],
+    transport: MockTransport,
 ) -> None:
-    snapshot = {
+    client = VendorApiClient(base_url="http://vendor-api.test:8080", transport=transport)
+
+    assert client.fetch_host_devices(HOST_1) == {
         "host": "host_1",
         "observedAt": "2026-12-04T10:15:30Z",
         "edges": [
@@ -107,41 +72,17 @@ def test_fetch_host_devices__default_timeout__requests_devices_route_and_returns
             }
         ],
     }
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=fake_transport(
-            {("http://vendor-api.test:8080/vendor/host_1/devices", 240.0): snapshot}
-        ),
-    )
-
-    assert (
-        client.fetch_host_devices(
-            {
-                "host": "host_1",
-                "devicesPath": "/vendor/host_1/devices",
-                "deviceCount": 100,
-                "delayMinutes": 1,
-            }
-        )
-        == snapshot
-    )
 
 
 def test_fetch_host_devices__host_with_other_devices_path__requests_that_path(
-    fake_transport: Callable[..., FakeTransport],
+    transport: MockTransport,
 ) -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=fake_transport(
-            {
-                ("http://vendor-api.test:8080/v2/edges/host_1", 240.0): {
-                    "host": "host_1",
-                    "observedAt": "2026-12-04T10:15:30Z",
-                    "edges": [],
-                }
-            }
-        ),
+    transport.responses[("http://vendor-api.test:8080/v2/edges/host_1", 240.0)] = (
+        json_response(
+            {"host": "host_1", "observedAt": "2026-12-04T10:15:30Z", "edges": []}
+        )
     )
+    client = VendorApiClient(base_url="http://vendor-api.test:8080", transport=transport)
 
     assert client.fetch_host_devices(
         {
@@ -150,38 +91,22 @@ def test_fetch_host_devices__host_with_other_devices_path__requests_that_path(
             "deviceCount": 0,
             "delayMinutes": 1,
         }
-    ) == {
-        "host": "host_1",
-        "observedAt": "2026-12-04T10:15:30Z",
-        "edges": [],
-    }
+    ) == {"host": "host_1", "observedAt": "2026-12-04T10:15:30Z", "edges": []}
 
 
 def test_fetch_host_devices__configured_timeout__requests_with_that_timeout(
-    fake_transport: Callable[..., FakeTransport],
+    transport: MockTransport,
 ) -> None:
+    transport.responses[("http://vendor-api.test:8080/vendor/host_1/devices", 12.5)] = (
+        json_response(
+            {"host": "host_1", "observedAt": "2026-12-04T10:15:30Z", "edges": []}
+        )
+    )
     client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        timeout_seconds=12.5,
-        transport=fake_transport(
-            {
-                ("http://vendor-api.test:8080/vendor/host_1/devices", 12.5): {
-                    "host": "host_1",
-                    "observedAt": "2026-12-04T10:15:30Z",
-                    "edges": [],
-                }
-            }
-        ),
+        base_url="http://vendor-api.test:8080", timeout_seconds=12.5, transport=transport
     )
 
-    assert client.fetch_host_devices(
-        {
-            "host": "host_1",
-            "devicesPath": "/vendor/host_1/devices",
-            "deviceCount": 100,
-            "delayMinutes": 1,
-        }
-    ) == {
+    assert client.fetch_host_devices(HOST_1) == {
         "host": "host_1",
         "observedAt": "2026-12-04T10:15:30Z",
         "edges": [],
@@ -189,9 +114,11 @@ def test_fetch_host_devices__configured_timeout__requests_with_that_timeout(
 
 
 def test_fetch_company_inventory__default_timeout__requests_inventory_route_and_returns_its_json(
-    fake_transport: Callable[..., FakeTransport],
+    transport: MockTransport,
 ) -> None:
-    inventory = {
+    client = VendorApiClient(base_url="http://vendor-api.test:8080", transport=transport)
+
+    assert client.fetch_company_inventory() == {
         "observedAt": "2026-12-04T10:15:30Z",
         "devices": [
             {
@@ -214,47 +141,15 @@ def test_fetch_company_inventory__default_timeout__requests_inventory_route_and_
                         "displayName": "Chicago primary",
                     }
                 ],
-            },
-            {
-                "serialNumber": "COMPANY-ONLY-001",
-                "edgeId": 9000001,
-                "companyId": "C-DATUM",
-                "companyName": "Datum Research",
-                "siteId": "SITE-9001",
-                "siteName": "Reykjavik site 9001",
-                "city": "Reykjavik",
-                "region": "Iceland",
-                "utcOffsetHours": 0,
-                "managementStatus": "Unmanaged",
-                "serviceTier": "Silver",
-                "links": [],
-            },
+            }
         ],
     }
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=fake_transport(
-            {("http://vendor-api.test:8080/company/inventory", 240.0): inventory}
-        ),
-    )
-
-    assert client.fetch_company_inventory() == inventory
 
 
 def test_fetch_host_devices__unknown_host__raises_status_error(
-    fake_transport: Callable[..., FakeTransport],
+    transport: MockTransport,
 ) -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=fake_transport(
-            {
-                ("http://vendor-api.test:8080/vendor/host_9/devices", 240.0): {
-                    "error": "Unknown host 'host_9'. Call GET /vendor/hosts."
-                }
-            },
-            status_code=404,
-        ),
-    )
+    client = VendorApiClient(base_url="http://vendor-api.test:8080", transport=transport)
 
     with pytest.raises(VendorApiStatusError):
         client.fetch_host_devices(
@@ -267,189 +162,106 @@ def test_fetch_host_devices__unknown_host__raises_status_error(
         )
 
 
-@pytest.mark.parametrize(
-    "method, arguments",
-    [
-        ("list_hosts", ()),
-        (
-            "fetch_host_devices",
-            (
-                {
-                    "host": "host_1",
-                    "devicesPath": "/vendor/host_1/devices",
-                    "deviceCount": 100,
-                    "delayMinutes": 1,
-                },
-            ),
-        ),
-        ("fetch_company_inventory", ()),
-    ],
-)
+@pytest.mark.parametrize("method, arguments", EVERY_METHOD)
 def test_every_method__server_error__raises_status_error(
-    method: str, arguments: tuple
+    transport: MockTransport, method: str, arguments: tuple
 ) -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=Mock(
-            return_value=Mock(
-                status_code=500,
-                text="Internal Server Error",
-                json=Mock(side_effect=ValueError("not json")),
-            )
-        ),
-    )
+    client = VendorApiClient(base_url="http://server-error.test", transport=transport)
 
     with pytest.raises(VendorApiStatusError):
         getattr(client, method)(*arguments)
 
 
 @pytest.mark.parametrize(
-    "status_code, error",
-    [(200, VendorApiResponseError), (503, VendorApiStatusError)],
+    "base_url, error",
+    [
+        ("http://empty-body.test", VendorApiResponseError),
+        ("http://unavailable-empty.test", VendorApiStatusError),
+    ],
     ids=["ok", "unavailable"],
 )
 def test_list_hosts__empty_body__raises_vendor_api_error(
-    status_code: int, error: type[Exception]
+    transport: MockTransport, base_url: str, error: type[Exception]
 ) -> None:
-    response = requests.Response()
-    response.status_code = status_code
-    response._content = b""
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080", transport=Mock(return_value=response)
-    )
+    client = VendorApiClient(base_url=base_url, transport=transport)
 
     with pytest.raises(error):
         client.list_hosts()
 
 
-def test_fetch_host_devices__call_times_out__raises_timeout_error() -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=Mock(side_effect=requests.Timeout("read timed out")),
-    )
+def test_fetch_host_devices__call_times_out__raises_timeout_error(
+    transport: MockTransport,
+) -> None:
+    client = VendorApiClient(base_url="http://timeout.test", transport=transport)
 
     with pytest.raises(VendorApiTimeout):
-        client.fetch_host_devices(
-            {
-                "host": "host_3",
-                "devicesPath": "/vendor/host_3/devices",
-                "deviceCount": 1000,
-                "delayMinutes": 3,
-            }
-        )
+        client.fetch_host_devices(HOST_1)
 
 
-def test_list_hosts__connection_refused__raises_unreachable_error() -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=Mock(side_effect=requests.ConnectionError("connection refused")),
-    )
+def test_list_hosts__connection_refused__raises_unreachable_error(
+    transport: MockTransport,
+) -> None:
+    client = VendorApiClient(base_url="http://unreachable.test", transport=transport)
 
     with pytest.raises(VendorApiUnreachable):
         client.list_hosts()
 
 
-def test_list_hosts__other_transport_failure__raises_call_failed_error() -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=Mock(side_effect=requests.TooManyRedirects("too many redirects")),
-    )
+def test_list_hosts__other_transport_failure__raises_call_failed_error(
+    transport: MockTransport,
+) -> None:
+    client = VendorApiClient(base_url="http://redirect-loop.test", transport=transport)
 
     with pytest.raises(VendorApiCallFailed):
         client.list_hosts()
 
 
 @pytest.mark.parametrize(
-    "content_type, body",
-    [
-        ("text/html", b"<html><body><h1>502 Bad Gateway</h1></body></html>"),
-        ("application/xml", b'<?xml version="1.0"?><hosts><host>host_1</host></hosts>'),
-    ],
-    ids=["html", "xml"],
+    "base_url", ["http://html.test", "http://xml.test"], ids=["html", "xml"]
 )
 def test_list_hosts__html_or_xml_body__raises_response_error(
-    content_type: str, body: bytes
+    transport: MockTransport, base_url: str
 ) -> None:
-    response = requests.Response()
-    response.status_code = 200
-    response.headers["Content-Type"] = content_type
-    response._content = body
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080", transport=Mock(return_value=response)
-    )
+    client = VendorApiClient(base_url=base_url, transport=transport)
 
     with pytest.raises(VendorApiResponseError):
         client.list_hosts()
 
 
 def test_list_hosts__json_object_instead_of_array__raises_response_error(
-    fake_transport: Callable[..., FakeTransport],
+    transport: MockTransport,
 ) -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=fake_transport(
-            {("http://vendor-api.test:8080/vendor/hosts", 240.0): {"hosts": []}}
-        ),
+    transport.responses[("http://vendor-api.test:8080/vendor/hosts", 240.0)] = (
+        json_response({"hosts": []})
     )
+    client = VendorApiClient(base_url="http://vendor-api.test:8080", transport=transport)
 
     with pytest.raises(VendorApiResponseError):
         client.list_hosts()
 
 
 def test_fetch_host_devices__json_array_instead_of_object__raises_response_error(
-    fake_transport: Callable[..., FakeTransport],
+    transport: MockTransport,
 ) -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080",
-        transport=fake_transport(
-            {("http://vendor-api.test:8080/vendor/host_1/devices", 240.0): []}
-        ),
+    transport.responses[("http://vendor-api.test:8080/vendor/host_1/devices", 240.0)] = (
+        json_response([])
     )
+    client = VendorApiClient(base_url="http://vendor-api.test:8080", transport=transport)
 
     with pytest.raises(VendorApiResponseError):
-        client.fetch_host_devices(
-            {
-                "host": "host_1",
-                "devicesPath": "/vendor/host_1/devices",
-                "deviceCount": 100,
-                "delayMinutes": 1,
-            }
-        )
+        client.fetch_host_devices(HOST_1)
 
 
 @pytest.mark.parametrize(
-    "failure",
-    [
-        requests.Timeout("read timed out"),
-        requests.ConnectionError("connection refused"),
-        requests.TooManyRedirects("too many redirects"),
-    ],
+    "base_url",
+    ["http://timeout.test", "http://unreachable.test", "http://redirect-loop.test"],
     ids=["timeout", "connection", "other"],
 )
-@pytest.mark.parametrize(
-    "method, arguments",
-    [
-        ("list_hosts", ()),
-        (
-            "fetch_host_devices",
-            (
-                {
-                    "host": "host_1",
-                    "devicesPath": "/vendor/host_1/devices",
-                    "deviceCount": 100,
-                    "delayMinutes": 1,
-                },
-            ),
-        ),
-        ("fetch_company_inventory", ()),
-    ],
-)
+@pytest.mark.parametrize("method, arguments", EVERY_METHOD)
 def test_every_method__transport_raises__raises_a_vendor_api_error(
-    method: str, arguments: tuple, failure: Exception
+    transport: MockTransport, method: str, arguments: tuple, base_url: str
 ) -> None:
-    client = VendorApiClient(
-        base_url="http://vendor-api.test:8080", transport=Mock(side_effect=failure)
-    )
+    client = VendorApiClient(base_url=base_url, transport=transport)
 
     with pytest.raises(VendorApiError):
         getattr(client, method)(*arguments)
