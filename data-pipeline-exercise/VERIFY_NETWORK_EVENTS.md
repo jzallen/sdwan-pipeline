@@ -107,19 +107,9 @@ A reading looks like this:
 SIM-1-00001 | {"schemaVersion": 1, "serialNumber": "SIM-1-00001", "host": "host_1", "observedAt": "...", "edgeState": "OFFLINE", "edgeStateTime": "2026-09-01T00:00:00Z", "deviceStatus": "OUTAGE", "links": [{"interface": "GE1", "state": "DISCONNECTED", "lastActive": "2026-09-01T00:00:00Z", "linkStatus": "UNKNOWN", "circuitId": "CKT-SIM-1-00001-GE1", "carrier": "Metro Fiber"}, ...], "inventoryMatched": true, "company": {"companyId": "C-NORTH", "companyName": "Northwind Clinics", "siteId": "SITE-1001", ...}, "runId": "..."}
 ```
 
-To summarize the topic per run and list the edge cases of each host's latest
-run, pipe the consumer into `scripts/summarize_network_events.py` (Python 3
-standard library only):
-
-```bash
-docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh \
-  --bootstrap-server localhost:9092 --topic network-events \
-  --from-beginning --timeout-ms 10000 2>/dev/null \
-  | python3 scripts/summarize_network_events.py
-```
-
 Expected, after a few ticks: runs of 100 / 200 / 1,000 records for
-`host_1` / `host_2` / `host_3`, and for each host `n`:
+`host_1` / `host_2` / `host_3` (the `records` metadata of each run in Dagster),
+and for each host `n`:
 
 | Edge case | Serial | On the topic |
 | --- | --- | --- |
@@ -133,3 +123,18 @@ Expected, after a few ticks: runs of 100 / 200 / 1,000 records for
 Devices `00021` and up are always `HEALTHY`, with their company details.
 `00004`–`00015` follow minute-based windows in the vendor simulator, so the
 OUTAGE and FAILED counts change from tick to tick.
+
+To pull one example of each edge case for `host_1` off the topic, filter the
+console consumer by key. Each of these serials appears once per tick, so the
+last four lines are the latest tick's readings:
+
+```bash
+docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic network-events --from-beginning \
+  --timeout-ms 10000 --property print.key=true 2>/dev/null \
+  | grep -E '^SIM-1-000(01|16|19|20)\s' | tail -4
+```
+
+`SIM-1-00001` is offline, `00016` has a failed `GE1`, `00019` has no inventory
+row and `00020` was never activated. Swap `SIM-1` for `SIM-2` or `SIM-3` for
+the other hosts.
