@@ -17,12 +17,17 @@ The vendor API must run with the real delays. Check the scale is 1:
 docker compose exec vendor-api printenv VENDOR_DELAY_SCALE   # 1
 ```
 
-## 2. Materialize the company inventory (manual, once)
+## 2. The company inventory materializes itself
 
-On a fresh Dagster instance `company_inventory` is not materialized on its own:
-its `on_missing()` automation condition does not fire. The poll sensor skips
-every tick until the inventory exists, with the skip reason
-"company_inventory has not been materialized yet". Materialize it once:
+On a fresh Dagster instance, `default_automation_condition_sensor` sees
+`company_inventory` missing and starts one run for it within about 30 seconds
+of the daemon starting. Until that run finishes, the poll sensor skips its
+ticks with the reason "company_inventory has not been materialized yet".
+
+Check it in the Dagster UI (http://localhost:3000): **Assets →
+company_inventory** shows a materialization, launched by
+`default_automation_condition_sensor`. If that run failed, for example because
+the vendor API was down, the sensor does not retry it. Materialize it by hand:
 
 ```bash
 docker compose exec dagster-daemon \

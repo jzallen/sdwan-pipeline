@@ -5,6 +5,15 @@ changes, so the asset calls it and stores the answer's rows unchanged, keyed by
 serial number, through the default IO manager. Downstream assets read the
 stored rows instead of calling the route.
 
+The asset materializes itself whenever it is missing, so a fresh instance
+fetches the inventory without a manual step and the poll sensor stops skipping
+its ticks. `AutomationCondition.on_missing()` does not do this: it only fires
+for a target that becomes missing after the condition is first evaluated, and
+on a fresh instance the inventory is missing from that first evaluation on.
+The condition leaves out a run in progress, so one missing inventory asks for
+one run, and a failed run, so an unreachable API is not called every 30 s;
+the daily schedule or a manual materialization retries it.
+
 The asset's return type is `dict`, not `InventoryIndex`: Dagster type-checks a
 declared output with `isinstance`, which a TypedDict value type refuses.
 
@@ -30,7 +39,11 @@ telemetry, so once a day is enough."""
         "serial number, so a poller finds a device's row without calling the "
         "inventory route."
     ),
-    automation_condition=dg.AutomationCondition.on_missing(),
+    automation_condition=(
+        dg.AutomationCondition.missing()
+        & ~dg.AutomationCondition.in_progress()
+        & ~dg.AutomationCondition.execution_failed()
+    ),
 )
 def company_inventory(
     context: dg.AssetExecutionContext, vendor_api: VendorApiResource
