@@ -118,7 +118,6 @@ New fields can be added at any time. Removing a field or changing what it means 
 | A 3-minute schedule instead of a sensor | A schedule can't add dynamic partitions, so the hosts would have to be fixed in code rather than read from `GET /vendor/hosts`. |
 | Limit runs per host and skip a tick that would go over the limit | The timeouts already cap a host at two runs at once, and overlapping runs are harmless. A skipped `host_3` tick would delay its next reading by a full interval. |
 | Warn when a poll takes longer than the interval | `host_3` takes the full 3 minutes by design, so the warning would fire on every one of its runs. |
-| Publish only changes | Needs state in Dagster. Consumers lose the healthy readings that cancel pending timers. A lost message means a missed state change. |
 | Separate device and link records | Their order across records is not guaranteed, so a link timer could start before the device-offline record arrives. |
 | Fetch inventory on every run | Inventory must be treated as expensive to call and rarely changing. Fetching it every run adds cost for no gain. |
 | Publish `COMPANY-ONLY-*` rows as events | They have no vendor state, so they'd be noise to consumers. |
