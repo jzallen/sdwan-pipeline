@@ -25,7 +25,7 @@ def test_unreported_serials__every_row_reported__lists_none() -> None:
     assert result == []
 
 
-def test_unreported_serials__host_no_longer_listed__its_stored_serials_do_not_count() -> None:
+def test_unreported_serials__host_no_longer_listed__still_lists_the_rows_only_it_reports() -> None:
     result = unreported_serials(
         INVENTORY,
         {
@@ -39,7 +39,7 @@ def test_unreported_serials__host_no_longer_listed__its_stored_serials_do_not_co
     assert result == ["COMPANY-ONLY-001", "COMPANY-ONLY-002"]
 
 
-def test_unreported_serials__listed_host_without_stored_serials__its_rows_are_unreported() -> None:
+def test_unreported_serials__listed_host_without_stored_serials__lists_its_inventory_rows() -> None:
     result = unreported_serials(
         ["SIM-1-00001", "SIM-4-00001"], {"host_1": ["SIM-1-00001"]}, ["host_1", "host_4"]
     )
