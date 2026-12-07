@@ -37,7 +37,7 @@ tick's three runs are one filter away from each other in the UI even though
 they are separate runs with no run key.
 
 Each run also stores its host's serial numbers as the host's partition of
-`vendor_host_serials`, a second output of the same op, so the
+`vendor_serials_by_host`, a second output of the same op, so the
 `company_inventory` check in `network_events.inventory_check` compares the
 inventory with every host's devices without fetching them again. The
 devices are already in hand: storing their serials adds no call and changes no
@@ -92,7 +92,7 @@ too. Spelled out because Dagster exports it only from a private module.
 PUBLISHED_ASSET = "network_events_published"
 """The asset a poll run materializes by publishing its host's records."""
 
-SERIALS_ASSET = "vendor_host_serials"
+SERIALS_ASSET = "vendor_serials_by_host"
 """The asset a poll run stores its host's serial numbers in, one partition per
 host, through the IO manager."""
 

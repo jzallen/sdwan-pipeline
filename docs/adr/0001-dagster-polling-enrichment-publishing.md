@@ -33,7 +33,7 @@ A run that would go over its limit is skipped, not queued, because a queued snap
 
 - **Vendor serial with no company row (index 19 on each host):** published with `inventoryMatched: false` and `company: null`. The device's health is still real, and a consumer can still open incidents for it.
 - **Company row with no vendor edge (`COMPANY-ONLY-*`):** not published to `network-events`, because there is no state to report. A daily Dagster check flags these rows instead.
-  - Each poll run already fetches its host's devices, so it also stores their serial numbers as that host's partition of a `vendor_host_serials` asset, through the IO manager. This adds no vendor call and changes no record, publish or run time.
+  - Each poll run already fetches its host's devices, so it also stores their serial numbers as that host's partition of a `vendor_serials_by_host` asset, through the IO manager. This adds no vendor call and changes no record, publish or run time.
   - A separate job, `company_inventory_coverage`, runs at 00:30 UTC, after the inventory refresh. It runs a warning-severity check on `company_inventory` that lists the serials of inventory rows no host reports, and their count. It reads the stored inventory and the stored serials. Its only vendor call is `GET /vendor/hosts`, which answers at once. It never fetches a host's devices and does not call `GET /company/inventory`.
   - The check compares only against the hosts `GET /vendor/hosts` lists when it runs. A dropped host keeps its old partition and serials, so the check doesn't compare against every partition.
   - It runs in neither the poll runs nor the inventory refresh, because a warning every 3 minutes about the same rows would be noise.

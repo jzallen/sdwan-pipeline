@@ -3,7 +3,7 @@
 A `COMPANY-ONLY-*` row has no vendor device, so no poll publishes it and
 nothing else would show it. This check lists those rows once a day. It
 compares the stored `company_inventory` rows with the serials each poll run
-stored for its host as `vendor_host_serials`. Its one vendor call is
+stored for its host as `vendor_serials_by_host`. Its one vendor call is
 `GET /vendor/hosts`, which answers at once; it never fetches a host's devices,
 which takes minutes, nor calls `GET /company/inventory`.
 
@@ -42,7 +42,7 @@ CHECK_JOB_NAME = "company_inventory_coverage"
         "lists reports, from the serials the poll runs stored."
     ),
     additional_ins={
-        "vendor_host_serials": dg.AssetIn(
+        "vendor_serials_by_host": dg.AssetIn(
             SERIALS_ASSET,
             partition_mapping=dg.AllPartitionMapping(),
             # Unpolled hosts are skipped by the load; a listed host among
@@ -53,13 +53,13 @@ CHECK_JOB_NAME = "company_inventory_coverage"
 )
 def every_row_has_a_vendor_device(
     company_inventory: dict,
-    vendor_host_serials: dict,
+    vendor_serials_by_host: dict,
     vendor_api: VendorApiResource,
 ) -> dg.AssetCheckResult:
     """Compare the stored inventory with the listed hosts' stored serials."""
     vendor_reported_hosts = [entry["host"] for entry in vendor_api.list_hosts()]
     unreported = unreported_serials(
-        company_inventory, vendor_host_serials, vendor_reported_hosts
+        company_inventory, vendor_serials_by_host, vendor_reported_hosts
     )
     return dg.AssetCheckResult(
         passed=not unreported,

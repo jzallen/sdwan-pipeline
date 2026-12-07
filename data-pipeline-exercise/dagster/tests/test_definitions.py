@@ -27,7 +27,7 @@ def test_definitions__loaded__registers_the_inventory_and_polled_assets() -> Non
     ) == [
         dg.AssetKey(["company_inventory"]),
         dg.AssetKey(["network_events_published"]),
-        dg.AssetKey(["vendor_host_serials"]),
+        dg.AssetKey(["vendor_serials_by_host"]),
     ]
 
 
@@ -97,7 +97,7 @@ def test_definitions__poll_job__materializes_only_the_polled_assets() -> None:
     ) == (
         {
             dg.AssetKey(["network_events_published"]),
-            dg.AssetKey(["vendor_host_serials"]),
+            dg.AssetKey(["vendor_serials_by_host"]),
         },
         set(),
     )
