@@ -1,27 +1,8 @@
 """The comparison behind the `company_inventory` coverage check."""
 
-from sdwan_orchestration.network_events.coverage import (
-    hosts_without_serials,
-    unreported_serials,
-)
+from sdwan_orchestration.network_events.coverage import unreported_serials
 
 INVENTORY = ["SIM-1-00001", "SIM-2-00001", "COMPANY-ONLY-002", "COMPANY-ONLY-001"]
-
-
-def test_hosts_without_serials__listed_hosts_not_stored__lists_them_sorted() -> None:
-    result = hosts_without_serials(
-        {"host_1": ["SIM-1-00001"], "host_old": []}, ["host_4", "host_1", "host_2"]
-    )
-
-    assert result == ["host_2", "host_4"]
-
-
-def test_hosts_without_serials__every_listed_host_stored__lists_none() -> None:
-    result = hosts_without_serials(
-        {"host_1": ["SIM-1-00001"], "host_2": []}, ["host_1", "host_2"]
-    )
-
-    assert result == []
 
 
 def test_unreported_serials__rows_no_listed_host_reports__lists_them_sorted() -> None:
@@ -56,3 +37,11 @@ def test_unreported_serials__host_no_longer_listed__its_stored_serials_do_not_co
     )
 
     assert result == ["COMPANY-ONLY-001", "COMPANY-ONLY-002"]
+
+
+def test_unreported_serials__listed_host_without_stored_serials__its_rows_are_unreported() -> None:
+    result = unreported_serials(
+        ["SIM-1-00001", "SIM-4-00001"], {"host_1": ["SIM-1-00001"]}, ["host_1", "host_4"]
+    )
+
+    assert result == ["SIM-4-00001"]
