@@ -8,8 +8,8 @@ import java.util.Objects;
 import org.apache.flink.api.common.typeinfo.TypeInfo;
 
 /**
- * The parts of one {@code network-events} record (ADR-0001) that the hold
- * rules of ADR-0002 use. Other fields are not read.
+ * The parts of one {@code network-events} record that the incident hold
+ * rules use. Other fields are not read.
  *
  * <p>{@code edgeStateTime} is null when the record has none. {@code company}
  * is the record's company object as raw JSON, copied onto incidents as it is,

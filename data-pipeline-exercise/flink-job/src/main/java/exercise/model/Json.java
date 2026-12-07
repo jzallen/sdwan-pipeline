@@ -12,8 +12,8 @@ import java.io.IOException;
 
 /**
  * The shared mapper for reading {@code network-events} and writing
- * {@code network-incidents}. Unknown fields are ignored, because ADR-0001
- * allows new fields at any time; times are ISO-8601 strings.
+ * {@code network-incidents}. Unknown fields are ignored, because new
+ * fields can be added to records at any time; times are ISO-8601 strings.
  */
 final class Json {
 

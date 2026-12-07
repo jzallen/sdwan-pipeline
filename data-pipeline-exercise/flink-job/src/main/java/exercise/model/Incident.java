@@ -11,9 +11,8 @@ import java.time.Duration;
 import java.time.Instant;
 
 /**
- * One record on {@code network-incidents} (ADR-0002, "State machine and
- * incident contract"). Build it with {@link #opened} or {@link #resolved},
- * which derive {@code incidentId} and {@code durationSeconds}.
+ * One record on {@code network-incidents}. Build it with {@link #opened} or
+ * {@link #resolved}, which derive {@code incidentId} and {@code durationSeconds}.
  *
  * <p>{@code incidentId} is the logical key ({@code serial} or
  * {@code serial|interface}), the type and the start epoch second, so a replay
