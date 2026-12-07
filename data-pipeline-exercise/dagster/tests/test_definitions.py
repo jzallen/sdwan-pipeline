@@ -2,7 +2,7 @@
 
 The vendor API brings its resource, the inventory brings its asset and daily
 schedule, and the network events bring their publisher resource, the polled
-asset, the job one poll is and the three-minute schedule that asks for those
+asset, the job one poll is and the three-minute sensor that asks for those
 runs. The code location itself adds the automation condition sensor, running,
 which Dagster would otherwise leave stopped.
 """
@@ -28,20 +28,13 @@ def test_definitions__loaded__registers_the_inventory_and_polled_assets() -> Non
     ]
 
 
-def test_definitions__loaded__schedules_the_daily_refresh_and_the_poll_both_on() -> None:
+def test_definitions__loaded__schedules_a_daily_run_that_is_on() -> None:
     schedules = defs.get_repository_def().schedule_defs
 
     assert [
         (schedule.name, schedule.cron_schedule, schedule.default_status)
         for schedule in schedules
-    ] == [
-        ("company_inventory_daily", "0 0 * * *", dg.DefaultScheduleStatus.RUNNING),
-        (
-            "network_events_poll_every_3_minutes",
-            "*/3 * * * *",
-            dg.DefaultScheduleStatus.RUNNING,
-        ),
-    ]
+    ] == [("company_inventory_daily", "0 0 * * *", dg.DefaultScheduleStatus.RUNNING)]
 
 
 def test_definitions__scheduled_job__materializes_the_inventory_asset() -> None:
@@ -52,11 +45,15 @@ def test_definitions__scheduled_job__materializes_the_inventory_asset() -> None:
     }
 
 
-def test_definitions__loaded__runs_the_automation_condition_sensor() -> None:
+def test_definitions__loaded__runs_the_poll_and_automation_condition_sensors() -> None:
     sensors = defs.get_repository_def().sensor_defs
 
-    assert [(sensor.name, sensor.default_status) for sensor in sensors] == [
-        ("default_automation_condition_sensor", dg.DefaultSensorStatus.RUNNING)
+    assert sorted(
+        (sensor.name, sensor.minimum_interval_seconds, sensor.default_status)
+        for sensor in sensors
+    ) == [
+        ("default_automation_condition_sensor", 30, dg.DefaultSensorStatus.RUNNING),
+        ("network_events_poll_every_3_minutes", 180, dg.DefaultSensorStatus.RUNNING),
     ]
 
 
@@ -68,17 +65,15 @@ def test_definitions__poll_job__materializes_only_the_polled_asset() -> None:
     }
 
 
-def test_definitions__poll_job__is_partitioned_by_host() -> None:
+def test_definitions__poll_job__is_partitioned_by_the_listed_vendor_hosts() -> None:
     job = defs.get_repository_def().get_job("network_events_poll")
 
-    assert job.partitions_def == dg.StaticPartitionsDefinition(
-        ["host_1", "host_2", "host_3"]
-    )
+    assert job.partitions_def == dg.DynamicPartitionsDefinition(name="vendor_hosts")
 
 
-def test_definitions__poll_schedule__targets_the_poll_job() -> None:
-    schedule = defs.get_repository_def().get_schedule_def(
+def test_definitions__poll_sensor__targets_the_poll_job() -> None:
+    sensor = defs.get_repository_def().get_sensor_def(
         "network_events_poll_every_3_minutes"
     )
 
-    assert schedule.job_name == "network_events_poll"
+    assert sensor.job_name == "network_events_poll"
