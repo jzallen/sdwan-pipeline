@@ -57,13 +57,13 @@ Skipping a tick to avoid overlap would stall the host that most needs fresh read
   - The check compares only against the hosts `GET /vendor/hosts` lists when it runs. A dropped host keeps its old partition and serials, so the check doesn't compare against every partition.
   - It runs in neither the poll runs nor the inventory refresh, because a warning every 3 minutes about the same rows would be noise.
 
-### Whether a tick publishes a full snapshot or only a change
+### What each tick publishes
 
 Every tick publishes a full snapshot: one record for every edge on the host, changed or not. Volume is about 1,300 records every 3 minutes, which is trivial.
 
 The producer keeps no state between runs. It stores no cursor and no "last known state" per edge. That is what makes re-runs and overlapping runs harmless:
 
-- **A failed run loses nothing permanently.** The next run publishes every edge's full state again, so the gap closes within one tick. With change-only publishing, a lost "went offline" record would never be sent again.
+- **A failed run loses nothing permanently.** The next run publishes every edge's full state again, so the gap closes within one tick.
 - **A retried run can't corrupt anything.** It polls the vendor again and publishes a newer reading. There is no stored state it could leave half-updated.
 - **Two runs at once can't conflict.** They share nothing, so there is nothing to lock. Each publishes its own readings with its own `observedAt`.
 - **Repeated readings carry no new meaning.** A second "offline" record for a device repeats a fact the consumer already has. A consumer that orders by `observedAt` and ignores a reading older than the last one it applied gets the same result however many times a run repeats.
