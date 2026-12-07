@@ -62,8 +62,7 @@ def every_row_has_a_vendor_device(
     vendor_api: VendorApiResource,
 ) -> dg.AssetCheckResult:
     """Compare the stored inventory with the listed hosts' stored serials."""
-    hosts = sorted(entry["host"] for entry in vendor_api.list_hosts())
-    base_metadata = {"hosts": hosts}
+    hosts = [entry["host"] for entry in vendor_api.list_hosts()]
     missing = hosts_without_serials(vendor_host_serials, hosts)
     if missing:
         return dg.AssetCheckResult(
@@ -73,7 +72,7 @@ def every_row_has_a_vendor_device(
                 "Not compared: GET /vendor/hosts lists host(s) with no stored "
                 "serials yet: " + ", ".join(missing) + "."
             ),
-            metadata={**base_metadata, "hosts_without_serials": missing},
+            metadata={"hosts_without_serials": missing},
         )
     unreported = unreported_serials(company_inventory, vendor_host_serials, hosts)
     return dg.AssetCheckResult(
@@ -85,7 +84,6 @@ def every_row_has_a_vendor_device(
             else "Every inventory row is reported by a listed host."
         ),
         metadata={
-            **base_metadata,
             "unreported_count": len(unreported),
             "unreported_serials": unreported,
         },
