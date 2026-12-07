@@ -8,7 +8,7 @@ Run them from this directory (`data-pipeline-exercise/`).
 ```bash
 docker compose down -v          # drops the Dagster instance volume and Kafka data
 docker compose up --build -d
-docker compose ps               # kafka and vendor-api report (healthy); kafka-init exits 0
+docker compose ps -a            # kafka and vendor-api report (healthy); kafka-init exited (0)
 ```
 
 The vendor API must run with the real delays. Check the scale is 1:
@@ -47,7 +47,7 @@ In the Dagster UI:
   Each materialization of `network_events_published` shows `records`
   100 / 200 / 1,000 and `poll_seconds`.
 - **Asset checks → `polled_within_three_minutes`**: passes for `host_1` and
-  `host_2`; warns for `host_3` (about 182 s).
+  `host_2`; warns for `host_3` (just over 180 s).
 
 The same from the command line:
 
@@ -100,8 +100,12 @@ Expected, after a few ticks: runs of 100 / 200 / 1,000 records for
 | Edge case | Serial | On the topic |
 | --- | --- | --- |
 | Offline device | `SIM-n-00001`–`00003` | `deviceStatus: OUTAGE`, every link `linkStatus: UNKNOWN` |
+| Outage that comes and goes | `SIM-n-00004`–`00009` | `OUTAGE` with links `UNKNOWN` in some ticks, `HEALTHY` in others |
+| Link failure that comes and goes | `SIM-n-00010`–`00015` | `GE1` `FAILED` in some ticks, `HEALTHY` in others |
 | Failed link | `SIM-n-00016`–`00018` | `GE1` `linkStatus: FAILED`, `GE2` `HEALTHY` |
 | No inventory row | `SIM-n-00019` | `inventoryMatched: false`, `company: null` |
 | Never activated | `SIM-n-00020` | `deviceStatus: NOT_MONITORED`, no links |
 
-Every other device is `HEALTHY` with its company details.
+Devices `00021` and up are always `HEALTHY`, with their company details.
+`00004`–`00015` follow minute-based windows in the vendor simulator, so the
+OUTAGE and FAILED counts change from tick to tick.

@@ -10,7 +10,8 @@ Pipe the console consumer into it:
 It prints one line per poll run (host, run id, record count, observedAt) for the
 most recent runs, then, for the latest run of each host, the edge cases the
 end-to-end check looks for: devices without an inventory row, never-activated
-devices, offline devices and their link statuses, and failed links.
+devices, offline devices and their link statuses, and failed links. Lines that
+are not JSON, or lack a field the summary reads, are counted and skipped.
 
 Standard library only, so it runs with any Python 3.9+ on the host.
 """
@@ -21,6 +22,13 @@ from collections import Counter, OrderedDict
 
 RECENT_RUNS = 9
 """Three ticks of three hosts."""
+
+REQUIRED_FIELDS = {
+    "serialNumber", "host", "runId", "edgeState", "deviceStatus", "links",
+    "inventoryMatched",
+}
+"""A line missing any of these is not a network-events record this script
+knows, so it is counted as skipped rather than crashing the summary."""
 
 
 def main() -> int:
@@ -35,18 +43,21 @@ def main() -> int:
         except json.JSONDecodeError:
             skipped += 1
             continue
-        runs.setdefault(record.get("runId", "?"), []).append(record)
+        if not isinstance(record, dict) or not REQUIRED_FIELDS <= record.keys():
+            skipped += 1
+            continue
+        runs.setdefault(record["runId"], []).append(record)
 
     if not runs:
-        print("No records read from stdin.")
+        print(f"No network-events records read from stdin ({skipped} lines skipped).")
         return 1
 
     print(f"{sum(map(len, runs.values()))} records in {len(runs)} runs", end="")
-    print(f" ({skipped} unparsable lines skipped)" if skipped else "")
+    print(f" ({skipped} unparsable or incomplete lines skipped)" if skipped else "")
     print(f"\nLast {RECENT_RUNS} runs, oldest first:")
     print(f"  {'host':<8} {'records':>7}  {'observedAt':<21} runId")
     for run_id, records in list(runs.items())[-RECENT_RUNS:]:
-        hosts = sorted({r.get("host", "?") for r in records})
+        hosts = sorted({r["host"] for r in records})
         observed = sorted({r.get("observedAt", "?") for r in records})
         print(
             f"  {','.join(hosts):<8} {len(records):>7}  {','.join(observed):<21} {run_id}"
@@ -54,8 +65,8 @@ def main() -> int:
 
     latest: dict[str, list[dict]] = {}
     for records in runs.values():
-        for host in {r.get("host") for r in records}:
-            latest[host] = [r for r in records if r.get("host") == host]
+        for host in {r["host"] for r in records}:
+            latest[host] = [r for r in records if r["host"] == host]
 
     for host in sorted(latest):
         records = latest[host]
