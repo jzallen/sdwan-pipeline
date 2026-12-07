@@ -1,7 +1,7 @@
 # Checking readings on `network-events`
 
 The commands used to see enriched readings on `network-events`, end to end.
-Run them from this directory (`data-pipeline-exercise/`).
+Run them from [`data-pipeline-exercise/`](../../data-pipeline-exercise/).
 
 ## 1. Start from clean
 
