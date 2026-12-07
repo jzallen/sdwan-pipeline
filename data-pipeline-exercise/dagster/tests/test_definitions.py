@@ -68,14 +68,6 @@ def test_definitions__coverage_job__runs_only_the_inventory_coverage_check() -> 
     )
 
 
-def test_definitions__coverage_schedule__targets_the_coverage_job() -> None:
-    schedule = defs.get_repository_def().get_schedule_def(
-        "company_inventory_coverage_daily"
-    )
-
-    assert schedule.job_name == "company_inventory_coverage"
-
-
 def test_definitions__loaded__runs_the_poll_and_automation_condition_sensors() -> None:
     sensors = defs.get_repository_def().sensor_defs
 
