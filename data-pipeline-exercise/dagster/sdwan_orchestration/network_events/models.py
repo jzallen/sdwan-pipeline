@@ -13,8 +13,6 @@ status this contract never defined, and the wrapping raises
 `UndeclaredVendorState` instead. There is no fallback entry.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Iterator
 
 from sdwan_orchestration.network_events.schemas import DeviceStatus, LinkStatus

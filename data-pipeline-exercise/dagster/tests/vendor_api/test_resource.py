@@ -1,7 +1,5 @@
 """What the Dagster resource asks `requests.get` for."""
 
-from __future__ import annotations
-
 from unittest.mock import Mock
 
 import pytest

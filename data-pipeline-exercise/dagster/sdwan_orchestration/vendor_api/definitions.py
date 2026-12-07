@@ -5,8 +5,6 @@ resource it configures, so the code location merges this in instead of naming
 the resource itself.
 """
 
-from __future__ import annotations
-
 import dagster as dg
 
 from .resource import VendorApiResource

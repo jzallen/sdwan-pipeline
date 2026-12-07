@@ -1,8 +1,6 @@
 """A new producer per batch is safe because `publish` flushes the batch
 before returning, so nothing is left buffered in a dropped producer."""
 
-from __future__ import annotations
-
 import dagster as dg
 
 from sdwan_orchestration.settings import SETTINGS

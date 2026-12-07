@@ -35,11 +35,6 @@ nothing.
 Each tick tags all of its run requests with the same `poll_tick` value, so one
 tick's three runs are one filter away from each other in the UI even though
 they are separate runs with no run key.
-
-This module must not use `from __future__ import annotations`. Dagster 1.13
-compares the `context` annotation with its context classes without resolving
-it, so a string annotation fails at import with "Cannot annotate `context`
-parameter with type dg.AssetExecutionContext".
 """
 
 from datetime import datetime, timezone

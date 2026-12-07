@@ -5,8 +5,6 @@ Each test states its own payloads, URLs and timeouts, so it reads on its own.
 how a test checks the request the client made.
 """
 
-from __future__ import annotations
-
 import json
 from typing import Any, Callable
 from unittest.mock import Mock

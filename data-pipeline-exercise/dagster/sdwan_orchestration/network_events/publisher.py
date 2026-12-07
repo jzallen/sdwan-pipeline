@@ -1,13 +1,11 @@
 """Publishes `NetworkEventRecord`s to `network-events` as they are, keyed by
 `serialNumber` so each edge's readings stay in order on the topic."""
 
-from __future__ import annotations
-
 import json
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from types import TracebackType
-from typing import Protocol
+from typing import Protocol, Self
 
 import confluent_kafka
 
@@ -169,7 +167,7 @@ class NetworkEventsPublisher:
         cls,
         bootstrap_servers: str,
         topic: str,
-    ) -> NetworkEventsPublisher:
+    ) -> Self:
         return cls(
             lambda: confluent_kafka.Producer(producer_config(bootstrap_servers)),
             topic,
