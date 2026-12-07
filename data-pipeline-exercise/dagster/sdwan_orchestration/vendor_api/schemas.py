@@ -9,8 +9,6 @@ by serial number, as the `company_inventory` asset stores them. It lives here so
 plain code can name it without importing Dagster.
 """
 
-from __future__ import annotations
-
 from typing import Literal, TypedDict
 
 EdgeState = Literal["CONNECTED", "OFFLINE", "NEVER_ACTIVATED"]

@@ -11,8 +11,6 @@ module adds it to `PLAIN_MODULES`.
 for Dagster and `requests` only.
 """
 
-from __future__ import annotations
-
 import json
 import subprocess
 import sys

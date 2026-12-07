@@ -16,8 +16,6 @@ inventory, because a record is only valid once the inventory has been
 consulted.
 """
 
-from __future__ import annotations
-
 from typing import cast
 
 import pytest

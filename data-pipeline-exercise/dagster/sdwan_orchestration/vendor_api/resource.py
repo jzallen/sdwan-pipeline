@@ -7,8 +7,6 @@ A test or a job swaps in a fake by registering another object with the same
 three methods under `vendor_api`.
 """
 
-from __future__ import annotations
-
 import dagster as dg
 
 from sdwan_orchestration.settings import SETTINGS

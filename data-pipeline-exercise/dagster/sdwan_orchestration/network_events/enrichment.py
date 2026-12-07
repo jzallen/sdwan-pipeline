@@ -18,8 +18,6 @@ knows the device. A state no rule covers is not published at all, with no
 fallback status -- `models.UndeclaredVendorState` says which device and value.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterator
 
 from sdwan_orchestration.network_events.models import NetworkEdge, NetworkLink

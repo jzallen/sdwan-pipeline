@@ -20,8 +20,6 @@ the inventory's own keys (`serialNumber`, `edgeId`, a link's `displayName`)
 would only repeat the record or name rows no consumer can use.
 """
 
-from __future__ import annotations
-
 from typing import Literal, TypedDict
 
 from sdwan_orchestration.vendor_api.schemas import EdgeState, LinkState
