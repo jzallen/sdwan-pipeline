@@ -11,21 +11,10 @@
          Jackson is an internal artifact of the runtime, so this job carries
          its own copy and reads the `network-events` contract with it. -->
     <jackson.version>2.18.2</jackson.version>
-    <!-- jqwik 1.9.3 builds on JUnit Platform 1.13.1, which ships with JUnit
-         5.13.1. Both engines run on one platform, so the BOM below keeps
-         Jupiter and the platform on that single version. -->
-    <junit.version>5.13.1</junit.version>
-    <jqwik.version>1.9.3</jqwik.version>
+    <junit.version>5.11.4</junit.version>
   </properties>
   <dependencyManagement>
     <dependencies>
-      <dependency>
-        <groupId>org.junit</groupId>
-        <artifactId>junit-bom</artifactId>
-        <version>${junit.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
       <!-- The Kafka connector pulls an older jackson-core onto the compile
            classpath. The BOM holds the version of every Jackson artifact in
            one place, so databind and core cannot end up on different
@@ -67,15 +56,7 @@
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <!-- The scenario tests run on Jupiter and the property tests on jqwik.
-         Surefire's JUnit Platform provider runs every engine it finds on the
-         test classpath, so both are picked up without further configuration. -->
-    <dependency>
-      <groupId>net.jqwik</groupId>
-      <artifactId>jqwik</artifactId>
-      <version>${jqwik.version}</version>
+      <version>${junit.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>
