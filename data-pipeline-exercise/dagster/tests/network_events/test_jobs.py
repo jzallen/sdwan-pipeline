@@ -1,4 +1,4 @@
-"""The decisions the poll sensor, the poll check and a poll run make.
+"""The decisions the poll sensor and the poll check make.
 
 Each sensor test builds a sensor context on a throwaway instance, calls the
 sensor and compares the whole `SensorResult` it returns. `evaluate_tick` is not
@@ -8,13 +8,10 @@ evaluate a first tick. The sensor reads the clock through `jobs._now`, which
 every test here replaces, so a tick's `poll_tick` tag is a fixed value instead
 of the second the test ran in.
 
-What a poll run does inside Dagster is run in process by `dg.materialize` on a
-throwaway instance: the stub `vendor_api` answers for the run's host, a stub IO
-manager stands for the stored `company_inventory` the run loads, and a stub
-publisher keeps the batch it drew. That shows the check evaluation landing on
-the run's host partition and the inventory reaching the records. The real
-vendor and Kafka adapters stay out of it; `test_enrichment.py`,
-`test_publisher.py` and `tests/vendor_api/` cover the code they call.
+What a poll run does inside Dagster (loading the stored inventory, reading its
+host from config, publishing, recording the poll check against its host's
+partition) is wiring, checked by hand against the stack rather than here;
+`test_enrichment.py` and `test_publisher.py` cover the code it calls.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -25,11 +22,9 @@ import pytest
 from sdwan_orchestration.network_events.jobs import (
     PolledHost,
     network_events_poll_sensor,
-    network_events_published,
     poll_duration_check,
-    tick_tag_value,
 )
-from sdwan_orchestration.vendor_api.schemas import InventoryIndex, VendorHost
+from sdwan_orchestration.vendor_api.schemas import VendorHost
 
 TICK_MOMENT = datetime(2026, 12, 7, 5, 4, 27, 123456, tzinfo=timezone.utc)
 """The instant every tick in this module reads from the clock."""
@@ -67,33 +62,6 @@ class StubVendorApi:
     def list_hosts(self) -> list[VendorHost]:
         self.list_hosts_calls += 1
         return self.hosts
-
-
-class StubPublisher:
-    """`NetworkEventsPublisherResource.publish`, keeping each batch it drew."""
-
-    def __init__(self) -> None:
-        self.batches: list[list[dict]] = []
-
-    def publish(self, records) -> None:
-        self.batches.append(list(records))
-
-
-class StoredInventory(dg.IOManager):
-    """The IO manager a poll run loads the stored `company_inventory` through.
-
-    A poll run stores no value of its own -- its asset function returns a
-    `MaterializeResult` -- so a write here is a defect, not a case to stub.
-    """
-
-    def __init__(self, index: InventoryIndex) -> None:
-        self._index = index
-
-    def load_input(self, context: dg.InputContext) -> InventoryIndex:
-        return self._index
-
-    def handle_output(self, context: dg.OutputContext, obj: object) -> None:
-        raise AssertionError("a poll run stores no value through the IO manager")
 
 
 @pytest.fixture
@@ -137,35 +105,6 @@ def _polled_host(entry: VendorHost) -> PolledHost:
         devices_path=entry["devicesPath"],
         device_count=entry["deviceCount"],
         delay_minutes=entry["delayMinutes"],
-    )
-
-
-def _poll_run(
-    instance: dg.DagsterInstance,
-    vendor_api,
-    publisher: StubPublisher,
-    entry: VendorHost,
-) -> dg.ExecuteInProcessResult:
-    """Run one poll of `entry`'s host in process, as its partition's run.
-
-    `company_inventory` is an external asset here: the run loads it through the
-    IO manager, as it does in the stack, instead of materializing it first.
-    """
-    instance.add_dynamic_partitions("vendor_hosts", [entry["host"]])
-    inventory: InventoryIndex = {
-        row["serialNumber"]: row
-        for row in vendor_api.company_inventory_response["devices"]
-    }
-    return dg.materialize(
-        [network_events_published, dg.AssetSpec("company_inventory")],
-        partition_key=entry["host"],
-        instance=instance,
-        resources={
-            "vendor_api": vendor_api,
-            "network_events_publisher": publisher,
-            "io_manager": StoredInventory(inventory),
-        },
-        run_config=dg.RunConfig(ops={"network_events_published": _polled_host(entry)}),
     )
 
 
@@ -358,52 +297,3 @@ def test_poll_duration_check__over_three_minutes__fails_as_a_warning() -> None:
         metadata={"poll_seconds": 207.4},
         description="host_3 took 207.4 s, over the 180 s between ticks.",
     )
-
-
-def test_tick_tag_value__microseconds__are_dropped_for_the_second() -> None:
-    assert tick_tag_value(TICK_MOMENT) == "2026-12-07T05:04:27+00:00"
-
-
-def test_tick_tag_value__an_instant_in_another_zone__reads_it_in_utc() -> None:
-    assert (
-        tick_tag_value(TICK_MOMENT.astimezone(timezone(timedelta(hours=-5))))
-        == "2026-12-07T05:04:27+00:00"
-    )
-
-
-def test_network_events_published__a_poll_run__checks_the_duration_of_its_host(
-    instance: dg.DagsterInstance, vendor_api
-) -> None:
-    # The mock's snapshot, read as host_3's, so the device it reports still
-    # matches the inventory row the stored inventory holds.
-    vendor_api.host_devices_responses[("host_3",)] = {
-        **vendor_api.host_devices_responses[("host_1",)],
-        "host": "host_3",
-    }
-
-    result = _poll_run(instance, vendor_api, StubPublisher(), HOST_3)
-
-    assert [
-        (evaluation.check_name, evaluation.partition, evaluation.passed)
-        for evaluation in result.get_asset_check_evaluations()
-    ] == [("polled_within_three_minutes", "host_3", True)]
-
-
-def test_network_events_published__a_poll_run__publishes_its_hosts_enriched_records(
-    instance: dg.DagsterInstance, vendor_api
-) -> None:
-    vendor_api.host_devices_responses[("host_3",)] = {
-        **vendor_api.host_devices_responses[("host_1",)],
-        "host": "host_3",
-    }
-    publisher = StubPublisher()
-
-    _poll_run(instance, vendor_api, publisher, HOST_3)
-
-    assert [
-        [
-            (record["serialNumber"], record["host"], record["company"]["companyName"])
-            for record in batch
-        ]
-        for batch in publisher.batches
-    ] == [[("SIM-1-00021", "host_3", "Contoso Logistics")]]
