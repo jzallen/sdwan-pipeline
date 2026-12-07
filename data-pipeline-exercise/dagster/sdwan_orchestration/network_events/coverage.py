@@ -15,13 +15,16 @@ from collections.abc import Collection, Iterable, Mapping
 
 def unreported_serials(
     inventory_serials: Iterable[str],
-    stored_serials: Mapping[str, Collection[str]],
-    listed_hosts: Iterable[str],
+    vendor_reported_serials: Mapping[str, Collection[str]],
+    vendor_reported_hosts: Iterable[str],
 ) -> list[str]:
-    """The inventory serials no listed host reports, sorted.
+    """The inventory serials no host in `vendor_reported_hosts` reports, sorted.
 
-    A listed host with no stored serials reports none. Hosts in
-    `stored_serials` that are not listed are ignored.
+    `vendor_reported_serials` maps a host to the serials its latest poll run
+    stored. A host in `vendor_reported_hosts` with no entry there reports
+    none, and an entry for a host not in `vendor_reported_hosts` is ignored.
     """
-    reported = set().union(*(stored_serials.get(host, ()) for host in listed_hosts))
+    reported = set().union(
+        *(vendor_reported_serials.get(host, ()) for host in vendor_reported_hosts)
+    )
     return sorted(set(inventory_serials) - reported)

@@ -57,8 +57,10 @@ def every_row_has_a_vendor_device(
     vendor_api: VendorApiResource,
 ) -> dg.AssetCheckResult:
     """Compare the stored inventory with the listed hosts' stored serials."""
-    hosts = [entry["host"] for entry in vendor_api.list_hosts()]
-    unreported = unreported_serials(company_inventory, vendor_host_serials, hosts)
+    vendor_reported_hosts = [entry["host"] for entry in vendor_api.list_hosts()]
+    unreported = unreported_serials(
+        company_inventory, vendor_host_serials, vendor_reported_hosts
+    )
     return dg.AssetCheckResult(
         passed=not unreported,
         severity=dg.AssetCheckSeverity.WARN,
