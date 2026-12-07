@@ -10,13 +10,14 @@ a run that calls either fails the test that exercises it.
 The sensor tests call the sensor function and assert the `SensorResult` it
 returns. `evaluate_tick` would resolve each run request against partitions
 that only exist once the daemon has applied the tick's own
-`AddDynamicPartitionsRequest`, so it can't evaluate a first tick. A tick only
-ever counts run records, so a stored run with a status and Dagster's partition
-tag is the whole input the sensor reads besides the host list; a run the
-sensor started also carries `host`, which `_add_run` copies. The statuses
-seeded are the ones a `dg.DagsterRun` takes without a remote job origin, which
-`QUEUED` requires; the tick passes `RUNS_IN_FLIGHT` to one filter, so a status
-it holds is counted or none is.
+`AddDynamicPartitionsRequest`, so it can't evaluate a first tick. Runs in flight
+never hold a host back; the sensor only logs them, finding them by Dagster's
+partition tag, so a stored run with a status and that tag is all a test seeds.
+The statuses seeded are the ones a `dg.DagsterRun` takes without a remote job
+origin, which `QUEUED` requires.
+
+The poll check tests replace the run's clock with two readings, so a run
+"takes" whatever the test says without waiting.
 """
 
 from unittest import mock
@@ -25,6 +26,7 @@ import dagster as dg
 import pytest
 
 from sdwan_orchestration.inventory.assets import company_inventory
+from sdwan_orchestration.network_events import jobs
 from sdwan_orchestration.network_events.jobs import (
     HOST_TAG,
     PARTITION_TAG,
@@ -248,6 +250,21 @@ def _poll(
     )
 
 
+def _check_outcomes(
+    result: dg.ExecuteInProcessResult,
+) -> list[tuple[bool, dg.AssetCheckSeverity, str, dict]]:
+    """What each poll check evaluation of the run said."""
+    return [
+        (
+            evaluation.passed,
+            evaluation.severity,
+            evaluation.description,
+            dict(evaluation.metadata),
+        )
+        for evaluation in result.get_asset_check_evaluations()
+    ]
+
+
 def _tick(
     instance: dg.DagsterInstance, vendor_api: ListedHostsVendorApi
 ) -> dg.SensorResult:
@@ -443,6 +460,62 @@ def test_network_events_published__host_unreachable__fails_the_run_with_the_vend
     )
 
 
+def test_network_events_published__run_within_three_minutes__passes_the_poll_check(
+    instance: dg.DagsterInstance,
+    vendor_api: MockVendorApi,
+    run_vendor_api: RunVendorApi,
+    publisher: FakeNetworkEventsPublisher,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(jobs, "monotonic", mock.Mock(side_effect=[1000.0, 1087.0]))
+
+    result = _poll(instance, vendor_api, run_vendor_api, publisher, HOST_1_ENTRY)
+
+    assert _check_outcomes(result) == [
+        (
+            True,
+            dg.AssetCheckSeverity.WARN,
+            "host_1 took 87 s, within the 180 s between ticks.",
+            {"poll_seconds": dg.FloatMetadataValue(87.0)},
+        )
+    ]
+
+
+def test_network_events_published__run_over_three_minutes__warns_through_the_poll_check(
+    instance: dg.DagsterInstance,
+    vendor_api: MockVendorApi,
+    run_vendor_api: RunVendorApi,
+    publisher: FakeNetworkEventsPublisher,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(jobs, "monotonic", mock.Mock(side_effect=[1000.0, 1207.04]))
+
+    result = _poll(instance, vendor_api, run_vendor_api, publisher, HOST_1_ENTRY)
+
+    assert _check_outcomes(result) == [
+        (
+            False,
+            dg.AssetCheckSeverity.WARN,
+            "host_1 took 207 s, over the 180 s between ticks.",
+            {"poll_seconds": dg.FloatMetadataValue(207.0)},
+        )
+    ]
+
+
+def test_network_events_published__run_over_three_minutes__still_succeeds_and_publishes(
+    instance: dg.DagsterInstance,
+    vendor_api: MockVendorApi,
+    run_vendor_api: RunVendorApi,
+    publisher: FakeNetworkEventsPublisher,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(jobs, "monotonic", mock.Mock(side_effect=[1000.0, 1207.0]))
+
+    result = _poll(instance, vendor_api, run_vendor_api, publisher, HOST_1_ENTRY)
+
+    assert (result.success, len(publisher.batches)) == (True, 1)
+
+
 def test_network_events_poll_sensor__inventory_never_stored__skips_without_listing_hosts(
     instance: dg.DagsterInstance, listed_vendor_api: ListedHostsVendorApi
 ) -> None:
@@ -521,93 +594,75 @@ def test_network_events_poll_sensor__a_host_no_longer_listed__is_not_polled(
     )
 
 
-def test_network_events_poll_sensor__one_host_1_run_in_flight__requests_a_second_one(
+
+
+def test_network_events_poll_sensor__earlier_runs_in_flight__still_polls_every_host(
     stocked_instance: dg.DagsterInstance, listed_vendor_api: ListedHostsVendorApi
 ) -> None:
     stocked_instance.add_dynamic_partitions("vendor_hosts", ["host_1", "host_2", "host_3"])
-    _add_run(
-        stocked_instance,
-        "host_1",
-        "11111111-1111-4111-8111-111111111111",
-        dg.DagsterRunStatus.STARTED,
+    for host, run_id in [
+        ("host_3", "33333333-3333-4333-8333-333333333331"),
+        ("host_3", "33333333-3333-4333-8333-333333333332"),
+        ("host_3", "33333333-3333-4333-8333-333333333333"),
+    ]:
+        _add_run(stocked_instance, host, run_id, dg.DagsterRunStatus.STARTED)
+
+    assert _tick(stocked_instance, listed_vendor_api) == dg.SensorResult(
+        run_requests=[
+            _poll_request(HOST_1_ENTRY),
+            _poll_request(HOST_2_ENTRY),
+            _poll_request(HOST_3_ENTRY),
+        ],
+        dynamic_partitions_requests=[],
     )
 
-    assert _tick(stocked_instance, listed_vendor_api).run_requests == [
-        _poll_request(HOST_1_ENTRY),
-        _poll_request(HOST_2_ENTRY),
-        _poll_request(HOST_3_ENTRY),
-    ]
 
-
-def test_network_events_poll_sensor__two_host_1_runs_in_flight__requests_the_other_hosts_only(
-    stocked_instance: dg.DagsterInstance, listed_vendor_api: ListedHostsVendorApi
-) -> None:
-    stocked_instance.add_dynamic_partitions("vendor_hosts", ["host_1", "host_2", "host_3"])
-    _add_run(
-        stocked_instance,
-        "host_1",
-        "11111111-1111-4111-8111-111111111111",
-        dg.DagsterRunStatus.STARTED,
-    )
-    _add_run(
-        stocked_instance,
-        "host_1",
-        "11111111-1111-4111-8111-111111111112",
-        dg.DagsterRunStatus.NOT_STARTED,
-    )
-
-    assert _tick(stocked_instance, listed_vendor_api).run_requests == [
-        _poll_request(HOST_2_ENTRY),
-        _poll_request(HOST_3_ENTRY),
-    ]
-
-
-def test_network_events_poll_sensor__two_host_1_runs_in_flight__logs_why_host_1_is_not_polled(
+def test_network_events_poll_sensor__earlier_runs_in_flight__logs_each_overlapping_host(
     stocked_instance: dg.DagsterInstance,
     listed_vendor_api: ListedHostsVendorApi,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    # The host_1 run was launched by a backfill, so it carries Dagster's
+    # partition tag but no `host` tag. The failed host_2 run is finished.
     _add_run(
         stocked_instance,
         "host_1",
         "11111111-1111-4111-8111-111111111111",
         dg.DagsterRunStatus.STARTED,
+        tags={PARTITION_TAG: "host_1", "dagster/backfill": "abcdefgh"},
     )
     _add_run(
         stocked_instance,
-        "host_1",
-        "11111111-1111-4111-8111-111111111112",
+        "host_2",
+        "22222222-2222-4222-8222-222222222221",
+        dg.DagsterRunStatus.FAILURE,
+    )
+    _add_run(
+        stocked_instance,
+        "host_3",
+        "33333333-3333-4333-8333-333333333331",
         dg.DagsterRunStatus.STARTED,
+    )
+    _add_run(
+        stocked_instance,
+        "host_3",
+        "33333333-3333-4333-8333-333333333332",
+        dg.DagsterRunStatus.NOT_STARTED,
+    )
+    _add_run(
+        stocked_instance,
+        "host_3",
+        "44444444-4444-4444-8444-444444444441",
+        dg.DagsterRunStatus.STARTED,
+        job_name="company_inventory_refresh",
     )
 
     _tick(stocked_instance, listed_vendor_api)
 
     assert _logged_messages(capsys.readouterr().err) == [
-        "host_1 has 2 of its 2 allowed runs in flight, so this tick does not "
-        "poll it."
+        "host_1 still has 1 earlier run(s) in flight; polling it again.",
+        "host_3 still has 2 earlier run(s) in flight; polling it again.",
     ]
-
-
-def test_network_events_poll_sensor__every_host_at_its_limit__skips_the_tick_saying_why(
-    stocked_instance: dg.DagsterInstance, listed_vendor_api: ListedHostsVendorApi
-) -> None:
-    stocked_instance.add_dynamic_partitions("vendor_hosts", ["host_1", "host_2", "host_3"])
-    for host, run_id, status in [
-        ("host_1", "11111111-1111-4111-8111-111111111111", dg.DagsterRunStatus.STARTED),
-        ("host_1", "11111111-1111-4111-8111-111111111112", dg.DagsterRunStatus.STARTING),
-        ("host_2", "22222222-2222-4222-8222-222222222221", dg.DagsterRunStatus.STARTED),
-        ("host_2", "22222222-2222-4222-8222-222222222222", dg.DagsterRunStatus.CANCELING),
-        ("host_3", "33333333-3333-4333-8333-333333333331", dg.DagsterRunStatus.STARTED),
-        ("host_3", "33333333-3333-4333-8333-333333333332", dg.DagsterRunStatus.NOT_STARTED),
-    ]:
-        _add_run(stocked_instance, host, run_id, status)
-
-    assert _tick(stocked_instance, listed_vendor_api) == dg.SensorResult(
-        skip_reason="No host polled: host_1 has 2 of its 2 allowed runs in flight; "
-        "host_2 has 2 of its 2 allowed runs in flight; host_3 has 2 of its 2 "
-        "allowed runs in flight.",
-        dynamic_partitions_requests=[],
-    )
 
 
 def test_network_events_poll_sensor__no_host_listed__skips_the_tick_saying_so(
@@ -616,79 +671,5 @@ def test_network_events_poll_sensor__no_host_listed__skips_the_tick_saying_so(
     listed_vendor_api.hosts_response = []
 
     assert _tick(stocked_instance, listed_vendor_api) == dg.SensorResult(
-        skip_reason="No host polled: no host listed.", dynamic_partitions_requests=[]
+        skip_reason="GET /vendor/hosts listed no host."
     )
-
-
-def test_network_events_poll_sensor__host_1_runs_launched_without_host_tag__still_count(
-    stocked_instance: dg.DagsterInstance, listed_vendor_api: ListedHostsVendorApi
-) -> None:
-    # A poll materialized by hand or by a backfill carries Dagster's partition
-    # tag but not `host`; it still holds one of its host's slots.
-    stocked_instance.add_dynamic_partitions("vendor_hosts", ["host_1", "host_2", "host_3"])
-    for run_id in [
-        "11111111-1111-4111-8111-111111111111",
-        "11111111-1111-4111-8111-111111111112",
-    ]:
-        _add_run(
-            stocked_instance,
-            "host_1",
-            run_id,
-            dg.DagsterRunStatus.STARTED,
-            tags={PARTITION_TAG: "host_1", "dagster/backfill": "abcdefgh"},
-        )
-
-    assert _tick(stocked_instance, listed_vendor_api).run_requests == [
-        _poll_request(HOST_2_ENTRY),
-        _poll_request(HOST_3_ENTRY),
-    ]
-
-
-def test_network_events_poll_sensor__other_jobs_running_for_host_1__requests_one_run_per_host(
-    stocked_instance: dg.DagsterInstance, listed_vendor_api: ListedHostsVendorApi
-) -> None:
-    stocked_instance.add_dynamic_partitions("vendor_hosts", ["host_1", "host_2", "host_3"])
-    for run_id in [
-        "11111111-1111-4111-8111-111111111111",
-        "11111111-1111-4111-8111-111111111112",
-    ]:
-        _add_run(
-            stocked_instance,
-            "host_1",
-            run_id,
-            dg.DagsterRunStatus.STARTED,
-            job_name="company_inventory_refresh",
-        )
-
-    assert _tick(stocked_instance, listed_vendor_api).run_requests == [
-        _poll_request(HOST_1_ENTRY),
-        _poll_request(HOST_2_ENTRY),
-        _poll_request(HOST_3_ENTRY),
-    ]
-
-
-@pytest.mark.parametrize(
-    "status",
-    [
-        dg.DagsterRunStatus.FAILURE,
-        dg.DagsterRunStatus.SUCCESS,
-        dg.DagsterRunStatus.CANCELED,
-    ],
-)
-def test_network_events_poll_sensor__the_last_host_1_runs_finished__requests_host_1_again(
-    stocked_instance: dg.DagsterInstance,
-    listed_vendor_api: ListedHostsVendorApi,
-    status: dg.DagsterRunStatus,
-) -> None:
-    stocked_instance.add_dynamic_partitions("vendor_hosts", ["host_1", "host_2", "host_3"])
-    for run_id in [
-        "11111111-1111-4111-8111-111111111111",
-        "11111111-1111-4111-8111-111111111112",
-    ]:
-        _add_run(stocked_instance, "host_1", run_id, status)
-
-    assert _tick(stocked_instance, listed_vendor_api).run_requests == [
-        _poll_request(HOST_1_ENTRY),
-        _poll_request(HOST_2_ENTRY),
-        _poll_request(HOST_3_ENTRY),
-    ]

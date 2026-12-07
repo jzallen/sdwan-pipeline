@@ -22,19 +22,23 @@ with company paperwork, not every three minutes. Until the inventory has been
 stored once, the sensor skips its ticks, since a run would have nothing to
 load.
 
-A host can take longer to poll than the three minutes to the next tick, so up
-to `MAX_RUNS_IN_FLIGHT_PER_HOST` runs of one host may overlap. A host that
-finishes inside three minutes never overlaps, so every host gets the same
-limit. At the limit the tick asks for nothing rather than queueing a run for
-later: a snapshot published ten minutes after its tick is one a consumer
-already has a fresher reading for. Only an unfinished run counts, so a failed
-run never blocks the next tick.
+Every tick polls every listed host, whether or not the host's previous run
+has finished, so a slow host never delays a reading of its own or another
+host. The vendor call's 240 s timeout and the publisher's 30 s flush already
+bound a run to about four and a half minutes, so a host has at most two runs
+in flight. A run that takes longer than the three minutes between ticks says
+so through the `polled_within_three_minutes` check, at warning severity: a
+slow poll points at the vendor or at a large batch, not at this pipeline, and
+the reading it published is still valid. The sensor also logs each host it
+polls while an earlier run of that host is still in flight.
 
 This module must not use `from __future__ import annotations`. Dagster 1.13
 compares the `context` annotation with its context classes without resolving
 it, so a string annotation fails at import with "Cannot annotate `context`
 parameter with type dg.AssetExecutionContext".
 """
+
+from time import monotonic
 
 import dagster as dg
 
@@ -47,7 +51,10 @@ from sdwan_orchestration.vendor_api.schemas import VendorHost
 POLL_INTERVAL_SECONDS = 180
 """The poll cadence: a consumer sees a device's state change within a few
 minutes of the vendor seeing it. A sensor counts it from the end of its last
-tick, so ticks drift by the time a tick takes."""
+tick, so ticks drift by the time a tick takes. A run that takes longer than
+this fails the `polled_within_three_minutes` check."""
+
+POLL_CHECK_NAME = "polled_within_three_minutes"
 
 POLL_JOB_NAME = "network_events_poll"
 
@@ -58,15 +65,10 @@ the UI."""
 PARTITION_TAG = "dagster/partition"
 """The tag Dagster puts on every partitioned run, naming its partition.
 
-The sensor counts in flight runs by it rather than by `HOST_TAG`, so a poll
-launched by hand or by a backfill, which carries no `host` tag, still counts
-against its host's limit. Spelled out because Dagster exports it only from a
-private module.
+The sensor finds a host's runs in flight by it rather than by `HOST_TAG`, so a
+poll launched by hand or by a backfill, which carries no `host` tag, is found
+too. Spelled out because Dagster exports it only from a private module.
 """
-
-MAX_RUNS_IN_FLIGHT_PER_HOST = 2
-"""How many runs of the poll job may be in flight for one host: the run still
-reading a slow host, and the next tick's."""
 
 VENDOR_HOSTS = dg.DynamicPartitionsDefinition(name="vendor_hosts")
 """One partition per host `GET /vendor/hosts` has listed, added by the sensor."""
@@ -80,7 +82,7 @@ RUNS_IN_FLIGHT = (
 )
 """Every status of a run that may still publish, listed rather than derived
 from a private Dagster module. A `SUCCESS`, `FAILURE` or `CANCELED` run has
-published whatever it was going to publish and holds no host back."""
+published whatever it was going to publish."""
 
 
 class PolledHost(dg.Config):
@@ -115,6 +117,16 @@ class PolledHost(dg.Config):
         "One network-events record per device of one vendor host, enriched "
         "from the stored company inventory and published as one batch."
     ),
+    check_specs=[
+        dg.AssetCheckSpec(
+            POLL_CHECK_NAME,
+            asset="network_events_published",
+            description=(
+                "Warns when reading and publishing a host took longer than the "
+                "three minutes between ticks."
+            ),
+        )
+    ],
 )
 def network_events_published(
     context: dg.AssetExecutionContext,
@@ -122,15 +134,36 @@ def network_events_published(
     company_inventory: dict,
     vendor_api: VendorApiResource,
     network_events_publisher: NetworkEventsPublisherResource,
-) -> None:
-    """Read the configured host once and publish its records as one batch."""
+) -> dg.MaterializeResult:
+    """Read the configured host once, publish its records as one batch, and
+    say whether that fit in one tick."""
+    started = monotonic()
     records = NetworkEventGenerator(
         vendor_api.fetch_host_devices(config.to_vendor_host()),
         company_inventory,
         run_id=context.run.run_id,
     )
     network_events_publisher.publish(records)
-    context.add_output_metadata({"records": len(records)})
+    seconds = round(monotonic() - started, 1)
+    return dg.MaterializeResult(
+        metadata={"records": len(records), "poll_seconds": seconds},
+        check_results=[_poll_duration_check(config.host, seconds)],
+    )
+
+
+def _poll_duration_check(host: str, seconds: float) -> dg.AssetCheckResult:
+    within = seconds <= POLL_INTERVAL_SECONDS
+    return dg.AssetCheckResult(
+        check_name=POLL_CHECK_NAME,
+        passed=within,
+        severity=dg.AssetCheckSeverity.WARN,
+        metadata={"poll_seconds": seconds},
+        description=(
+            f"{host} took {seconds:g} s, "
+            f"{'within' if within else 'over'} the {POLL_INTERVAL_SECONDS} s "
+            "between ticks."
+        ),
+    )
 
 
 network_events_poll_job = dg.define_asset_job(
@@ -171,16 +204,15 @@ def _runs_in_flight(instance: dg.DagsterInstance, host: str) -> int:
     default_status=dg.DefaultSensorStatus.RUNNING,
     description=(
         "Lists the vendor hosts every three minutes and asks for one poll run "
-        "per host, skipping a host that already has its allowed runs in flight."
+        "per host."
     ),
 )
 def network_events_poll_sensor(
     context: dg.SensorEvaluationContext, vendor_api: VendorApiResource
 ) -> dg.SensorResult:
-    """One run request per listed host below its limit, or a skip saying why not.
+    """One run request per listed host, or a skip saying why there is none.
 
-    No run key: every tick is a new snapshot, and the in flight count already
-    keeps a host from being polled more often than its limit allows.
+    No run key: every tick is a new snapshot of every host.
     """
     if context.instance.get_latest_materialization_event(company_inventory.key) is None:
         return dg.SensorResult(
@@ -198,25 +230,17 @@ def network_events_poll_sensor(
         [VENDOR_HOSTS.build_add_request(new_hosts)] if new_hosts else []
     )
 
-    run_requests = []
-    held_back = []
     for entry in hosts:
         in_flight = _runs_in_flight(context.instance, entry["host"])
-        if in_flight >= MAX_RUNS_IN_FLIGHT_PER_HOST:
-            reason = (
-                f"{entry['host']} has {in_flight} of its "
-                f"{MAX_RUNS_IN_FLIGHT_PER_HOST} allowed runs in flight"
+        if in_flight:
+            context.log.info(
+                f"{entry['host']} still has {in_flight} earlier run(s) in "
+                "flight; polling it again."
             )
-            context.log.info(f"{reason}, so this tick does not poll it.")
-            held_back.append(reason)
-            continue
-        run_requests.append(_run_request(entry))
 
-    if run_requests:
-        return dg.SensorResult(
-            run_requests=run_requests, dynamic_partitions_requests=partition_requests
-        )
+    if not hosts:
+        return dg.SensorResult(skip_reason="GET /vendor/hosts listed no host.")
     return dg.SensorResult(
-        skip_reason=f"No host polled: {'; '.join(held_back) or 'no host listed'}.",
+        run_requests=[_run_request(entry) for entry in hosts],
         dynamic_partitions_requests=partition_requests,
     )

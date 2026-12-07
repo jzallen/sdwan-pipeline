@@ -77,3 +77,11 @@ def test_definitions__poll_sensor__targets_the_poll_job() -> None:
     )
 
     assert sensor.job_name == "network_events_poll"
+
+
+def test_definitions__loaded__registers_the_poll_duration_check() -> None:
+    assert defs.get_repository_def().asset_graph.asset_check_keys == {
+        dg.AssetCheckKey(
+            dg.AssetKey(["network_events_published"]), "polled_within_three_minutes"
+        )
+    }
