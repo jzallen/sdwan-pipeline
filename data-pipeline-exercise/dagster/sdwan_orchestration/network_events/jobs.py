@@ -78,7 +78,7 @@ TICK_TAG = "poll_tick"
 the second, as ISO-8601.
 
 Every run request of one sensor evaluation carries the same value, so the Runs
-page shows one tick's runs together under `poll_tick=2026-12-07T05:04:27Z`.
+page shows one tick's runs together under `poll_tick=2026-12-07T05:04:27+00:00`.
 A run key would not do this: the runs of one tick are one per host, and a key
 is per run.
 """
@@ -218,7 +218,7 @@ def tick_tag_value(moment: datetime) -> str:
     Seconds are enough to tell two ticks apart, since ticks are three minutes
     apart, and they keep the value short enough to read in a filter.
     """
-    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return moment.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
 def _run_request(entry: VendorHost, tick: str) -> dg.RunRequest:

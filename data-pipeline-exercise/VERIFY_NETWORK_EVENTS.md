@@ -48,7 +48,7 @@ In the Dagster UI:
   100 / 200 / 1,000 and `poll_seconds`.
   Every run of one tick carries the same `poll_tick` tag, the tick's UTC time
   to the second. Click the tag on a run, or filter the Runs page by
-  `poll_tick=2026-12-07T05:04:27Z`, to see that tick's three runs and nothing
+  `poll_tick=2026-12-07T05:04:27+00:00`, to see that tick's three runs and nothing
   else. `host=host_3` still filters one host's runs across ticks.
 - **Asset checks → `polled_within_three_minutes`**: the check is partitioned
   by host, like the asset, so each host keeps its own status instead of the
@@ -77,7 +77,7 @@ curl -s localhost:3000/graphql -H 'content-type: application/json' -d '{"query":
   | jq -c '.data.assetCheckExecutions[] | {host:.partition, status, t:(.timestamp|floor|todate), desc:.evaluation.description}'
 
 # One tick's runs, by the tag every run request of that tick carries
-curl -s localhost:3000/graphql -H 'content-type: application/json' -d '{"query":"{ runsOrError(filter:{tags:[{key:\"poll_tick\", value:\"2026-12-07T05:04:27Z\"}]}){ ... on Runs { results { runId status tags { key value } } } } }"}' \
+curl -s localhost:3000/graphql -H 'content-type: application/json' -d '{"query":"{ runsOrError(filter:{tags:[{key:\"poll_tick\", value:\"2026-12-07T05:04:27+00:00\"}]}){ ... on Runs { results { runId status tags { key value } } } } }"}' \
   | jq -c '.data.runsOrError.results[] | {runId, status, host:[.tags[] | select(.key=="host").value][0]}'
 
 # Every check evaluation as the daemon logged it, host by host

@@ -34,7 +34,7 @@ from sdwan_orchestration.vendor_api.schemas import InventoryIndex, VendorHost
 TICK_MOMENT = datetime(2026, 12, 7, 5, 4, 27, 123456, tzinfo=timezone.utc)
 """The instant every tick in this module reads from the clock."""
 
-TICK = "2026-12-07T05:04:27Z"
+TICK = "2026-12-07T05:04:27+00:00"
 """`TICK_MOMENT` as the `poll_tick` tag spells it."""
 
 HOST_1: VendorHost = {
@@ -361,13 +361,13 @@ def test_poll_duration_check__over_three_minutes__fails_as_a_warning() -> None:
 
 
 def test_tick_tag_value__microseconds__are_dropped_for_the_second() -> None:
-    assert tick_tag_value(TICK_MOMENT) == "2026-12-07T05:04:27Z"
+    assert tick_tag_value(TICK_MOMENT) == "2026-12-07T05:04:27+00:00"
 
 
 def test_tick_tag_value__an_instant_in_another_zone__reads_it_in_utc() -> None:
     assert (
         tick_tag_value(TICK_MOMENT.astimezone(timezone(timedelta(hours=-5))))
-        == "2026-12-07T05:04:27Z"
+        == "2026-12-07T05:04:27+00:00"
     )
 
 
