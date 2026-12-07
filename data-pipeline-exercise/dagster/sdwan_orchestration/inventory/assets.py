@@ -59,7 +59,9 @@ def company_inventory(
 
 company_inventory_refresh_job = dg.define_asset_job(
     name="company_inventory_refresh",
-    selection=dg.AssetSelection.assets(company_inventory),
+    # Without the asset's checks: the coverage check has its own job and
+    # schedule, so the refresh never runs it.
+    selection=dg.AssetSelection.assets(company_inventory).without_checks(),
     description="Refetches the company inventory.",
 )
 

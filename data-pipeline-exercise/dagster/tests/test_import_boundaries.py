@@ -26,6 +26,7 @@ PLAIN_MODULES = [
     "sdwan_orchestration.network_events.schemas",
     "sdwan_orchestration.network_events.models",
     "sdwan_orchestration.network_events.enrichment",
+    "sdwan_orchestration.network_events.coverage",
 ]
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[1]

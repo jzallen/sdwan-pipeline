@@ -34,7 +34,15 @@ nothing.
 
 Each tick tags all of its run requests with the same `poll_tick` value, so one
 tick's three runs are one filter away from each other in the UI even though
-they are separate runs with no run key.
+they are separate runs with no run key. The `company_inventory` check in
+`network_events.inventory_check` reads that tag to learn which hosts the latest
+tick listed.
+
+Each run also stores its host's serial numbers as the host's partition of
+`vendor_host_serials`, a second output of the same op, so that check compares
+the inventory with every host's devices without calling the vendor API. The
+devices are already in hand: storing their serials adds no call and changes no
+record.
 
 This module must not use `from __future__ import annotations`. Dagster 1.13
 compares the `context` annotation with its context classes without resolving
@@ -82,6 +90,13 @@ poll launched by hand or by a backfill, which carries no `host` tag, is found
 too. Spelled out because Dagster exports it only from a private module.
 """
 
+PUBLISHED_ASSET = "network_events_published"
+"""The asset a poll run materializes by publishing its host's records."""
+
+SERIALS_ASSET = "vendor_host_serials"
+"""The asset a poll run stores its host's serial numbers in, one partition per
+host, through the IO manager."""
+
 VENDOR_HOSTS = dg.DynamicPartitionsDefinition(name="vendor_hosts")
 """One partition per host `GET /vendor/hosts` has listed, added by the sensor."""
 
@@ -123,12 +138,27 @@ class PolledHost(dg.Config):
         }
 
 
-@dg.asset(
+@dg.multi_asset(
+    name="network_events_published",
     partitions_def=VENDOR_HOSTS,
-    description=(
-        "One network-events record per device of one vendor host, enriched "
-        "from the stored company inventory and published as one batch."
-    ),
+    outs={
+        PUBLISHED_ASSET: dg.AssetOut(
+            dagster_type=dg.Nothing,
+            description=(
+                "One network-events record per device of one vendor host, "
+                "enriched from the stored company inventory and published as "
+                "one batch."
+            ),
+        ),
+        SERIALS_ASSET: dg.AssetOut(
+            dagster_type=list,
+            description=(
+                "The serial numbers of one vendor host's devices, as its latest "
+                "poll run read them, so the company_inventory check needs no "
+                "vendor call."
+            ),
+        ),
+    },
 )
 def network_events_published(
     context: dg.AssetExecutionContext,
@@ -136,18 +166,35 @@ def network_events_published(
     company_inventory: dict,
     vendor_api: VendorApiResource,
     network_events_publisher: NetworkEventsPublisherResource,
-) -> dg.MaterializeResult:
-    """Read the configured host once and publish its records as one batch."""
+) -> tuple[dg.MaterializeResult, dg.MaterializeResult]:
+    """Read the configured host once, publish its records as one batch, and
+    hand back its serials for the IO manager to store.
+
+    The serials are stored after the batch is published and after
+    `poll_seconds` is measured, so storing them changes neither. A run whose
+    publish fails stores no serials, and the host keeps the ones its last
+    successful run stored.
+    """
     started = monotonic()
+    devices = vendor_api.fetch_host_devices(config.to_vendor_host())
     records = NetworkEventGenerator(
-        vendor_api.fetch_host_devices(config.to_vendor_host()),
+        devices,
         company_inventory,
         run_id=context.run.run_id,
     )
     network_events_publisher.publish(records)
     seconds = round(monotonic() - started, 1)
-    return dg.MaterializeResult(
-        metadata={"records": len(records), "poll_seconds": seconds},
+    serials = sorted(edge["serialNumber"] for edge in devices["edges"])
+    return (
+        dg.MaterializeResult(
+            asset_key=PUBLISHED_ASSET,
+            metadata={"records": len(records), "poll_seconds": seconds},
+        ),
+        dg.MaterializeResult(
+            asset_key=SERIALS_ASSET,
+            value=serials,
+            metadata={"serials": len(serials)},
+        ),
     )
 
 
