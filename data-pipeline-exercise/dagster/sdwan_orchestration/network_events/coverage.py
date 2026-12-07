@@ -3,7 +3,7 @@
 Plain Python, so the comparison is unit-testable without Dagster. The
 `company_inventory` check in `network_events.inventory_check` hands it the
 stored inventory, the serials each poll run stored for its host, and the hosts
-the latest poll tick listed.
+`GET /vendor/hosts` lists.
 
 Only the listed hosts count. A host that `GET /vendor/hosts` no longer lists
 keeps its old serials in storage, and comparing against them would hide a row

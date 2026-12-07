@@ -1,16 +1,16 @@
 """A daily warning about company inventory rows no vendor host reports.
 
 A `COMPANY-ONLY-*` row has no vendor device, so no poll publishes it and
-nothing else would show it. This check lists those rows once a day, from
-stored data only: the `company_inventory` rows, and the serials each poll run
-stored for its host as `vendor_host_serials`. It calls neither the vendor API
-nor `GET /company/inventory`.
+nothing else would show it. This check lists those rows once a day. It
+compares the stored `company_inventory` rows with the serials each poll run
+stored for its host as `vendor_host_serials`. Its one vendor call is
+`GET /vendor/hosts`, which answers at once; it never fetches a host's devices,
+which takes minutes, nor calls `GET /company/inventory`.
 
-Only the hosts the latest poll tick listed count, because the `vendor_hosts`
-partitions keep every host ever listed. The sensor stores no host list, so the
-check takes it from the poll runs' tags: the newest `poll_tick` value, then the
-`host` tag of each poll run with that value. A run the tick asked for counts
-whether or not it has finished, since its host's earlier run stored serials.
+Only the hosts `GET /vendor/hosts` lists now count, because the `vendor_hosts`
+partitions keep every host ever listed, with their last stored serials. A
+listed host with no stored serials yet (a new host whose first poll run has
+not finished) makes the check say so instead of warning.
 
 The check runs in a job of its own, on its own schedule, half an hour after
 the inventory refresh. It is in no poll run, since a warning every three
@@ -19,11 +19,7 @@ out, so it warns once a day. Its severity is `WARN`: an inventory row with no
 device is a paperwork question, not a broken pipeline.
 
 It lives in `network_events` rather than `inventory` because it reads the poll
-job's tags and assets, and `network_events` already imports `inventory`.
-
-This module must not use `from __future__ import annotations`. Dagster 1.13
-compares the `context` annotation with its context classes without resolving
-it, so a string annotation fails at import.
+runs' assets, and `network_events` already imports `inventory`.
 """
 
 import dagster as dg
@@ -33,12 +29,8 @@ from sdwan_orchestration.network_events.coverage import (
     hosts_without_serials,
     unreported_serials,
 )
-from sdwan_orchestration.network_events.jobs import (
-    HOST_TAG,
-    POLL_JOB_NAME,
-    SERIALS_ASSET,
-    TICK_TAG,
-)
+from sdwan_orchestration.network_events.jobs import SERIALS_ASSET
+from sdwan_orchestration.vendor_api.resource import VendorApiResource
 
 DAILY_AT_HALF_PAST_MIDNIGHT = "30 0 * * *"
 """Half an hour after the inventory refresh at midnight UTC, so a refreshed
@@ -47,38 +39,12 @@ inventory is checked the same night."""
 CHECK_JOB_NAME = "company_inventory_coverage"
 
 
-def latest_tick_hosts(instance: dg.DagsterInstance) -> tuple[str, list[str]] | None:
-    """The newest `poll_tick` value and the hosts its poll runs poll, sorted.
-
-    `None` if no run carries a `poll_tick` tag yet. Tick values are UTC
-    ISO-8601 to the second, so the newest is the greatest string.
-    """
-    ticks = [
-        value
-        for key, values in instance.get_run_tags(tag_keys=[TICK_TAG])
-        if key == TICK_TAG
-        for value in values
-    ]
-    if not ticks:
-        return None
-    tick = max(ticks)
-    runs = instance.get_run_records(
-        dg.RunsFilter(job_name=POLL_JOB_NAME, tags={TICK_TAG: tick})
-    )
-    hosts = {
-        record.dagster_run.tags[HOST_TAG]
-        for record in runs
-        if HOST_TAG in record.dagster_run.tags
-    }
-    return tick, sorted(hosts)
-
-
 @dg.asset_check(
     asset=company_inventory,
     name="every_row_has_a_vendor_device",
     description=(
-        "Warns about inventory rows whose serial no host listed by the latest "
-        "poll tick reports, from stored serials only."
+        "Warns about inventory rows whose serial no host GET /vendor/hosts "
+        "lists reports, from the serials the poll runs stored."
     ),
     additional_ins={
         "vendor_host_serials": dg.AssetIn(
@@ -91,27 +57,20 @@ def latest_tick_hosts(instance: dg.DagsterInstance) -> tuple[str, list[str]] | N
     },
 )
 def every_row_has_a_vendor_device(
-    context: dg.AssetCheckExecutionContext,
     company_inventory: dict,
     vendor_host_serials: dict,
+    vendor_api: VendorApiResource,
 ) -> dg.AssetCheckResult:
-    """Compare the stored inventory with the latest tick's hosts' serials."""
-    latest = latest_tick_hosts(context.instance)
-    if latest is None:
-        return dg.AssetCheckResult(
-            passed=True,
-            severity=dg.AssetCheckSeverity.WARN,
-            description="Not compared: no poll tick has listed any host yet.",
-        )
-    tick, hosts = latest
-    base_metadata = {"poll_tick": tick, "hosts": hosts}
+    """Compare the stored inventory with the listed hosts' stored serials."""
+    hosts = sorted(entry["host"] for entry in vendor_api.list_hosts())
+    base_metadata = {"hosts": hosts}
     missing = hosts_without_serials(vendor_host_serials, hosts)
     if missing:
         return dg.AssetCheckResult(
             passed=True,
             severity=dg.AssetCheckSeverity.WARN,
             description=(
-                f"Not compared: poll tick {tick} listed host(s) with no stored "
+                "Not compared: GET /vendor/hosts lists host(s) with no stored "
                 "serials yet: " + ", ".join(missing) + "."
             ),
             metadata={**base_metadata, "hosts_without_serials": missing},

@@ -34,13 +34,12 @@ nothing.
 
 Each tick tags all of its run requests with the same `poll_tick` value, so one
 tick's three runs are one filter away from each other in the UI even though
-they are separate runs with no run key. The `company_inventory` check in
-`network_events.inventory_check` reads that tag to learn which hosts the latest
-tick listed.
+they are separate runs with no run key.
 
 Each run also stores its host's serial numbers as the host's partition of
-`vendor_host_serials`, a second output of the same op, so that check compares
-the inventory with every host's devices without calling the vendor API. The
+`vendor_host_serials`, a second output of the same op, so the
+`company_inventory` check in `network_events.inventory_check` compares the
+inventory with every host's devices without fetching them again. The
 devices are already in hand: storing their serials adds no call and changes no
 record.
 
