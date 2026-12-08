@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import exercise.incidents.domain.Check;
 import exercise.incidents.domain.Check.Health;
 import exercise.incidents.domain.DeviceStatus;
-import exercise.incidents.domain.EdgeState;
 import exercise.incidents.domain.Incident;
 import exercise.incidents.domain.IncidentType;
 import exercise.incidents.domain.Link;
@@ -187,8 +186,8 @@ class IncidentHoldFunctionTest {
     @DisplayName("A failed link of a connected device opens after its own ten-minute hold")
     void onTimer_LinkDownForTenMinutesOnConnectedDevice_EmitsLinkFailureOpened() throws Exception {
         Reading reading = new Reading(
-                "EDGE-1", at("10:00"), EdgeState.CONNECTED, at("09:00"), DeviceStatus.HEALTHY,
-                List.of(new Link("GE1", "DISCONNECTED", at("09:58"), LinkStatus.FAILED)), COMPANY);
+                "EDGE-1", at("10:00"), DeviceStatus.HEALTHY,
+                List.of(new Link("GE1", LinkStatus.FAILED)), COMPANY);
 
         try (var harness = harness()) {
             for (Check check : Check.of(reading)) {

@@ -1,10 +1,8 @@
 package exercise.incidents.domain;
 
-import java.time.Instant;
-
 /**
- * One WAN link of a reading. {@code state} is the vendor's raw state, kept as
- * given; {@code lastActive} is null when the record has none.
+ * One WAN link of a reading: the interface it runs on, and what the reading
+ * says about its health.
  */
-public record Link(String interfaceName, String state, Instant lastActive, LinkStatus linkStatus) {
+public record Link(String interfaceName, LinkStatus linkStatus) {
 }
