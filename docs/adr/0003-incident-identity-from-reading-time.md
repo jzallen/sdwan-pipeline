@@ -106,10 +106,8 @@ The same machine runs for the device (5-min hold) and for each link (10-min hold
 
 ## Follow-ups
 
-Implementation issues under PALM-22, one per change:
+Implementation issues under PALM-22:
 
-- [ ] Event-time watermark, moved after every record, and event-time hold timers
-- [ ] Per-key `lastObservedAt` ordering rule and opening on evidence
-- [ ] `openedAt` set to the deadline
-- [ ] `NOT_MONITORED` health value that keeps a pending device hold
-- [ ] Harness tests moved to `processWatermark`
+- [ ] PALM-41: event-time hold timers with a watermark moved after every record, `openedAt` at the deadline, and harness tests on `processWatermark`
+- [ ] PALM-42: per-key `lastObservedAt` ordering rule and opening on evidence
+- [ ] PALM-43: `NOT_MONITORED` health value that keeps a pending device hold
