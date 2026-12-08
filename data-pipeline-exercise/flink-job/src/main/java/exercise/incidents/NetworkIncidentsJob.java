@@ -20,7 +20,7 @@ import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
  * <p>The holds run on event time: each check's time is its reading's
  * {@code observedAt}, and the watermark moves after every check (see
  * {@link ReadingTimeWatermarks}). Replaying the topic from the earliest offset
- * therefore gives the same incidents as the live run (ADR-0003).
+ * therefore gives the same incidents as the live run.
  */
 public final class NetworkIncidentsJob {
 

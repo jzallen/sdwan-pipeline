@@ -12,7 +12,7 @@ import java.util.List;
  * link. It keeps no state of its own and knows nothing about Flink; it returns
  * a {@link Decision} that the caller carries out. All times are reading times
  * ({@code observedAt}), so the same checks always give the same decisions,
- * however fast they are read (ADR-0003).
+ * however fast they are read.
  *
  * <ul>
  *   <li>A check not newer than the key's last applied check is dropped.</li>

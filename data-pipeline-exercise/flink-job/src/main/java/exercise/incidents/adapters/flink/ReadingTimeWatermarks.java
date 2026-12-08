@@ -7,7 +7,7 @@ import org.apache.flink.api.common.eventtime.WatermarkOutput;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 
 /**
- * Event time for the incident job (ADR-0003). A check's timestamp is its
+ * Event time for the incident job. A check's timestamp is its
  * reading's {@code observedAt}, and the watermark trails the newest
  * {@code observedAt} seen by {@link #ALLOWANCE}, as in Flink's
  * {@code forBoundedOutOfOrderness}.

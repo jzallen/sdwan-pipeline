@@ -208,7 +208,7 @@ class IncidentHoldFunctionTest {
     }
 
     /**
-     * The restart case from PALM-40: the same link readings must give the same
+     * A restart replaying the topic: the same link readings must give the same
      * incident whether the hold timer fires before the unknown reading or not.
      * The link is down at 10:00 (deadline 10:10), unknown at 10:11 while its
      * device is offline, down again at 10:14 and up at 10:20.
