@@ -36,17 +36,20 @@ class ReadingTimeWatermarksTest {
     }
 
     @Test
-    @DisplayName("Each newer check moves the watermark to its time minus four minutes; older ones don't move it")
-    void onEvent_NewerAndOlderChecks_EmitsOnlyRisingWatermarks() {
+    @DisplayName("After each check the watermark is the newest time seen minus four minutes, less Flink's 1 ms")
+    void onEvent_NewerAndOlderChecks_EmitsNewestMinusAllowanceAfterEach() {
         ReadingTimeWatermarks generator = new ReadingTimeWatermarks();
         Recorder output = new Recorder();
 
-        for (String time : List.of("10:00", "10:03", "10:01", "10:03", "10:06")) {
+        for (String time : List.of("10:00", "10:03", "10:01", "10:06")) {
             Check check = new Check("EDGE-1", null, Health.UP, at(time), null);
             generator.onEvent(check, check.at().toEpochMilli(), output);
         }
-        generator.onPeriodicEmit(output);
 
-        assertEquals(List.of(at("09:56"), at("09:59"), at("10:02")), output.watermarks);
+        assertEquals(
+                List.of(at("09:56"), at("09:59"), at("09:59"), at("10:02")).stream()
+                        .map(watermark -> watermark.minusMillis(1))
+                        .toList(),
+                output.watermarks);
     }
 }
