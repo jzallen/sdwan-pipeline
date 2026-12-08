@@ -12,10 +12,10 @@ import exercise.incidents.domain.Link;
 import exercise.incidents.domain.LinkStatus;
 import exercise.incidents.domain.Reading;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
-import java.util.stream.Collectors;
+import org.apache.flink.api.common.eventtime.Watermark;
+import org.apache.flink.api.common.eventtime.WatermarkOutput;
 import org.apache.flink.api.common.typeinfo.Types;
 import org.apache.flink.streaming.api.operators.KeyedProcessOperator;
 import org.apache.flink.streaming.util.KeyedOneInputStreamOperatorTestHarness;
@@ -68,23 +68,46 @@ class IncidentHoldFunctionTest {
         harness.processWatermark(at(time).toEpochMilli());
     }
 
-    /** Feeds the checks, with a watermark after each one when {@code watermarkEachCheck}, then one at the end. */
-    private static List<Incident> run(boolean watermarkEachCheck, List<Check> checks) throws Exception {
+    /**
+     * Feeds each step in order, a {@link Check} or a watermark ({@link Instant}),
+     * then a final watermark that fires any timer left, and returns the incidents.
+     */
+    private static List<Incident> run(List<?> steps) throws Exception {
         try (var harness = harness()) {
-            ReadingTimeWatermarks watermarks = new ReadingTimeWatermarks();
-            long[] latest = {Long.MIN_VALUE};
-            for (Check check : checks) {
-                feed(harness, check);
-                if (watermarkEachCheck) {
-                    watermarks.onEvent(check, check.at().toEpochMilli(), new CollectingOutput(latest));
-                    if (latest[0] != Long.MIN_VALUE) {
-                        harness.processWatermark(latest[0]);
-                    }
+            for (Object step : steps) {
+                if (step instanceof Check check) {
+                    feed(harness, check);
+                } else {
+                    harness.processWatermark(((Instant) step).toEpochMilli());
                 }
             }
             harness.processWatermark(Long.MAX_VALUE);
             return harness.extractOutputValues();
         }
+    }
+
+    /** The checks with the watermark {@link ReadingTimeWatermarks} emits after each one, as the job sees them. */
+    private static List<Object> withJobWatermarks(List<Check> checks) {
+        ReadingTimeWatermarks generator = new ReadingTimeWatermarks();
+        List<Object> steps = new ArrayList<>();
+        for (Check check : checks) {
+            steps.add(check);
+            generator.onEvent(check, check.at().toEpochMilli(), new WatermarkOutput() {
+                @Override
+                public void emitWatermark(Watermark watermark) {
+                    steps.add(Instant.ofEpochMilli(watermark.getTimestamp()));
+                }
+
+                @Override
+                public void markIdle() {
+                }
+
+                @Override
+                public void markActive() {
+                }
+            });
+        }
+        return steps;
     }
 
     @Test
@@ -184,48 +207,38 @@ class IncidentHoldFunctionTest {
         }
     }
 
+    /**
+     * The restart case from PALM-40: the same link readings must give the same
+     * incident whether the hold timer fires before the unknown reading or not.
+     * The link is down at 10:00 (deadline 10:10), unknown at 10:11 while its
+     * device is offline, down again at 10:14 and up at 10:20.
+     *
+     * <ul>
+     *   <li><b>Timer first</b>, like a live run where another host's reading
+     *       moved the watermark past 10:10 before this one arrived: the timer
+     *       opens the incident, and the unknown reading keeps it open.</li>
+     *   <li><b>Reading first</b>, like a fast replay where no watermark comes
+     *       until the end: the 10:11 reading is past the deadline, so it opens
+     *       the incident on evidence instead of dropping the hold.</li>
+     *   <li><b>Job watermarks</b>, as {@link ReadingTimeWatermarks} emits them:
+     *       also reading first, since the watermark trails by 4 minutes.</li>
+     * </ul>
+     *
+     * <p>All three give one incident starting at 10:00, opened at 10:10.
+     */
     @Test
-    @DisplayName("A replay gives the same incidents wherever the watermarks fall")
-    void processElement_SameChecksDifferentWatermarks_SameIncidents() throws Exception {
-        // ADR-0003's restart example, as a link: down 10:00, unknown 10:11
-        // (device offline), down 10:14, up 10:20, plus a device outage that
-        // only the timer opens.
-        List<Check> checks = List.of(
-                link(Health.DOWN, "10:00"),
-                device(Health.DOWN, "10:03"),
-                link(Health.UNKNOWN, "10:11"),
-                link(Health.DOWN, "10:14"),
-                link(Health.UP, "10:20"));
+    @DisplayName("The same readings give the same incident whether the timer or the next reading comes first")
+    void processElement_TimerOrReadingFirst_SameIncident() throws Exception {
+        Check down = link(Health.DOWN, "10:00");
+        Check unknown = link(Health.UNKNOWN, "10:11");
+        Check downAgain = link(Health.DOWN, "10:14");
+        Check up = link(Health.UP, "10:20");
         List<Incident> expected = List.of(
                 Incident.opened(IncidentType.LINK_FAILURE, "EDGE-1", "GE1", at("10:00"), at("10:10"), COMPANY),
-                Incident.resolved(IncidentType.LINK_FAILURE, "EDGE-1", "GE1", at("10:00"), at("10:20"), COMPANY),
-                deviceOpened("10:03", "10:08"));
+                Incident.resolved(IncidentType.LINK_FAILURE, "EDGE-1", "GE1", at("10:00"), at("10:20"), COMPANY));
 
-        // Each key's incidents come out in the same order; how incidents of
-        // different keys interleave follows the watermarks, so compare per key.
-        assertEquals(byKey(expected), byKey(run(true, checks)));
-        assertEquals(byKey(expected), byKey(run(false, checks)));
-    }
-
-    private static Map<String, List<Incident>> byKey(List<Incident> incidents) {
-        return incidents.stream().collect(Collectors.groupingBy(
-                incident -> incident.incidentId(), TreeMap::new, Collectors.toList()));
-    }
-
-    /** Remembers the latest watermark a generator emits. */
-    private record CollectingOutput(long[] latest) implements org.apache.flink.api.common.eventtime.WatermarkOutput {
-
-        @Override
-        public void emitWatermark(org.apache.flink.api.common.eventtime.Watermark watermark) {
-            latest[0] = watermark.getTimestamp();
-        }
-
-        @Override
-        public void markIdle() {
-        }
-
-        @Override
-        public void markActive() {
-        }
+        assertEquals(expected, run(List.of(down, at("10:10"), unknown, downAgain, up)), "timer first");
+        assertEquals(expected, run(List.of(down, unknown, downAgain, up)), "reading first");
+        assertEquals(expected, run(withJobWatermarks(List.of(down, unknown, downAgain, up))), "job watermarks");
     }
 }
