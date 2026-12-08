@@ -7,9 +7,15 @@ runs. The code location itself adds the automation condition sensor, running,
 which Dagster would otherwise leave stopped.
 """
 
-import dagster as dg
+import logging
 
-from sdwan_orchestration.definitions import defs
+import dagster as dg
+from dagster._core.definitions.asset_daemon_cursor import AssetDaemonCursor
+from dagster._core.definitions.automation_tick_evaluation_context import (
+    AutomationTickEvaluationContext,
+)
+
+from sdwan_orchestration.definitions import automation_condition_sensor, defs
 from sdwan_orchestration.network_events.resources import NetworkEventsPublisherResource
 from sdwan_orchestration.vendor_api.resource import VendorApiResource
 
@@ -88,3 +94,38 @@ def test_definitions__poll_sensor__targets_the_poll_job() -> None:
     )
 
     assert sensor.job_name == "network_events_poll"
+
+
+def test_definitions__automation_sensor_requests_the_missing_inventory__without_its_coverage_check() -> None:
+    # A run request that names no checks gets every check on its assets, so
+    # this asserts on the request the sensor's first tick makes on a fresh
+    # instance. The sensor test above covers the other half: the check's
+    # condition must not bring in Dagster's own, stopped, default sensor. Dagster has no public API for that request; this test uses the
+    # evaluation the automation daemon runs, and may need updating with
+    # Dagster.
+    with dg.instance_for_test() as instance:
+        run_requests, _, _ = AutomationTickEvaluationContext(
+            evaluation_id=1,
+            instance=instance,
+            asset_graph=defs.resolve_asset_graph(),
+            cursor=AssetDaemonCursor.empty(),
+            materialize_run_tags={},
+            observe_run_tags={},
+            auto_observe_asset_keys=set(),
+            asset_selection=automation_condition_sensor.asset_selection,
+            logger=logging.getLogger(__name__),
+            emit_backfills=False,
+        ).evaluate()
+
+    assert [
+        (request.asset_selection, request.asset_check_keys)
+        for request in run_requests
+    ] == [([dg.AssetKey(["company_inventory"])], [])]
+
+
+def test_definitions__coverage_job__runs_only_the_coverage_check() -> None:
+    job = defs.resolve_job_def("company_inventory_coverage")
+
+    assert set(job.asset_layer.asset_graph.asset_check_keys) == {
+        dg.AssetCheckKey(dg.AssetKey(["company_inventory"]), "every_row_has_a_vendor_device")
+    }
