@@ -1,25 +1,27 @@
 # Incident state machine
 
-The same machine runs for each device (5-minute hold) and for each of its links (10-minute hold). The deadline is the vendor's down-since time plus the hold.
+`IncidentRule` runs the same machine for each device (5-minute hold) and for each of its links (10-minute hold). Each key is a device's serial or a link's `serial|interface`. All times are reading times (`observedAt`). The hold's deadline is the time of the down check that started it, plus the hold.
 
 ```mermaid
 stateDiagram-v2
     direction LR
     [*] --> Healthy
 
-    Healthy --> Pending: bad reading / set deadline
+    Healthy --> Healthy: up, link unknown or not monitored / nothing
+    Healthy --> Pending: down / start timer at deadline
 
-    Pending --> Pending: bad reading before deadline / keep deadline
-    Pending --> Healthy: healthy, recovered before deadline / emit nothing
-    Pending --> Open: bad reading at or past deadline / emit OPENED
+    Pending --> Pending: down or not monitored, before deadline / keep timer
+    Pending --> Healthy: up or link unknown, before deadline / cancel timer
     Pending --> Open: timer fires / emit OPENED
-    Pending --> Healthy: healthy, recovered at or past deadline / emit OPENED then RESOLVED
+    Pending --> Open: any check at or past deadline / emit OPENED, cancel timer, then apply the check to Open
 
-    Open --> Open: bad reading / emit nothing
-    Open --> Healthy: healthy reading / emit RESOLVED
+    Open --> Open: down, link unknown or not monitored / nothing
+    Open --> Healthy: up / emit RESOLVED
 ```
 
-Two rules sit outside the machine:
+- **Opening.** `openedAt` is the deadline, whether the timer or a check opened the hold. A healthy check at or past the deadline opens the incident and then resolves it, so `OPENED` and `RESOLVED` are published together.
+- **Stale checks.** Before anything above, a check whose `observedAt` is not newer than the key's last applied check is dropped and counted in `staleChecksDropped`. It changes no state.
+- **Device offline overrides its links.** While the device is not up, each link's check is unknown. That drops a pending link hold, and leaves an open link incident open.
+- **Not monitored.** A device the vendor doesn't monitor, such as a never-activated one, is neither down nor up. It starts no hold, keeps a pending one, and doesn't resolve an open incident.
 
-- **Device offline overrides its links.** While the device is offline, pending link timers are cancelled and no new ones start. A link incident that was already open stays open.
-- **Not monitored.** A never-activated device cancels pending timers and emits nothing. An open incident stays open until the device is seen connected.
+[ADR-0003](../adr/0003-incident-identity-from-reading-time.md#state-machine) has the full transition table.

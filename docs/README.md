@@ -12,5 +12,6 @@ Design notes for the SD-WAN monitoring pipeline exercise. The exercise source is
 | [diagrams/02-polling-sequence.md](diagrams/02-polling-sequence.md) | Two sensor ticks, showing per-host runs and the `host_3` overlap |
 | [diagrams/03-incident-state-machine.md](diagrams/03-incident-state-machine.md) | Per-device and per-link incident states |
 | [verification/network-events.md](verification/network-events.md) | Commands to check, from a clean start, that enriched readings reach `network-events` |
+| [verification/network-incidents.md](verification/network-incidents.md) | Commands to deploy the incident job and check the incidents it writes to `network-incidents` |
 
 Diagrams are Mermaid, which GitHub and VS Code's Markdown preview render. The feature file is a written specification of the incident rules. It is not wired to automated tests.
