@@ -60,7 +60,7 @@ A device's `NOT_MONITORED` reading carries no information about the device's hea
 
 A device taken out of service while down therefore opens an incident once its hold runs out. That is acceptable: it was down for the full hold.
 
-Links are unchanged. While the device is not up, every link's check is unknown, and a pending link hold is dropped, because the device's own hold covers the outage. This needs a separate health value on `Check`, for example `NOT_MONITORED`, so the device case can be told apart from a link's `UNKNOWN`.
+Links are unchanged. While the device is not up, every link's check is unknown, and a pending link hold is dropped, because the device's own hold covers the outage. A device's check has its own health value, `NOT_MONITORED`, so it can be told apart from a link's `UNKNOWN`.
 
 ### Quiet partitions and a stopped feed
 
@@ -104,10 +104,11 @@ The same machine runs for the device (5-min hold) and for each link (10-min hold
 | `NOT_MONITORED` drops a pending device hold (ADR-0002) | A one-off vendor glitch splits one outage into two incident IDs. |
 | `withIdleness` | Does nothing with one partition, and it runs on the wall clock. |
 
-## Follow-ups
+## Implementation
 
-Implementation issues under PALM-22:
+Built with this decision, in PALM-40:
 
-- [ ] PALM-41: event-time hold timers with a watermark moved after every record, `openedAt` at the deadline, and harness tests on `processWatermark`
-- [ ] PALM-42: per-key `lastObservedAt` ordering rule and opening on evidence
-- [ ] PALM-43: `NOT_MONITORED` health value that keeps a pending device hold
+- `ReadingTimeWatermarks` sets each check's timestamp from `observedAt` and moves the watermark after every check.
+- `IncidentHoldFunction` registers event-time timers at the deadline and counts dropped checks in the `staleChecksDropped` metric.
+- `IncidentRule` keeps a `KeyState` per key: the hold and `lastObservedAt`.
+- `Check.Health.NOT_MONITORED` marks a device the vendor doesn't monitor.
