@@ -37,11 +37,11 @@ public final class IncidentHoldFunction extends KeyedProcessFunction<String, Che
         Hold before = hold.value();
         Result result = IncidentRule.onCheck(before, check);
         store(result.hold());
-        if (started(before, result.hold())) {
+        if (hasStarted(before, result.hold())) {
             long at = ctx.timerService().currentProcessingTime() + check.hold().toMillis();
             ctx.timerService().registerProcessingTimeTimer(at);
             timerAt.update(at);
-        } else if (!pending(result.hold())) {
+        } else if (!isPending(result.hold())) {
             deleteTimer(ctx);
         }
         emit(result.incident(), out);
@@ -55,11 +55,11 @@ public final class IncidentHoldFunction extends KeyedProcessFunction<String, Che
         emit(result.incident(), out);
     }
 
-    private static boolean started(Hold before, Hold after) {
-        return before == null && pending(after);
+    private static boolean hasStarted(Hold before, Hold after) {
+        return before == null && isPending(after);
     }
 
-    private static boolean pending(Hold hold) {
+    private static boolean isPending(Hold hold) {
         return hold != null && !hold.open();
     }
 
