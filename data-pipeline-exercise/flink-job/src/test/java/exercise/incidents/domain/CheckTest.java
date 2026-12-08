@@ -13,8 +13,8 @@ class CheckTest {
     private static final Instant AT = Instant.parse("2026-12-07T10:00:00Z");
     private static final String COMPANY = "{\"companyId\":\"C-NORTH\"}";
 
-    private static Reading reading(EdgeState edge, DeviceStatus status, Link... links) {
-        return new Reading("EDGE-1", AT, edge, AT, status, List.of(links), COMPANY);
+    private static Reading reading(DeviceStatus status, Link... links) {
+        return new Reading("EDGE-1", AT, status, List.of(links), COMPANY);
     }
 
     private static Check check(String interfaceName, Health health) {
@@ -22,34 +22,32 @@ class CheckTest {
     }
 
     @Test
-    @DisplayName("A connected device is judged with each of its links")
-    void of_ConnectedDevice_JudgesDeviceAndEachLink() {
-        Reading connected = reading(EdgeState.CONNECTED, DeviceStatus.HEALTHY,
-                new Link("GE1", "DISCONNECTED", AT, LinkStatus.FAILED),
-                new Link("GE2", "STABLE", AT, LinkStatus.HEALTHY));
+    @DisplayName("A healthy device is judged with each of its links")
+    void of_HealthyDevice_JudgesDeviceAndEachLink() {
+        Reading healthy = reading(DeviceStatus.HEALTHY,
+                new Link("GE1", LinkStatus.FAILED),
+                new Link("GE2", LinkStatus.HEALTHY));
 
         assertEquals(
                 List.of(check(null, Health.UP), check("GE1", Health.DOWN), check("GE2", Health.UP)),
-                Check.of(connected));
+                Check.of(healthy));
     }
 
     @Test
-    @DisplayName("An offline device speaks for its links")
-    void of_OfflineDevice_MarksLinksUnknown() {
-        Reading offline = reading(EdgeState.OFFLINE, DeviceStatus.OUTAGE,
-                new Link("GE1", "DISCONNECTED", AT, LinkStatus.UNKNOWN));
+    @DisplayName("A device in outage speaks for its links")
+    void of_DeviceInOutage_MarksLinksUnknown() {
+        Reading inOutage = reading(DeviceStatus.OUTAGE, new Link("GE1", LinkStatus.UNKNOWN));
 
-        assertEquals(List.of(check(null, Health.DOWN), check("GE1", Health.UNKNOWN)), Check.of(offline));
+        assertEquals(List.of(check(null, Health.DOWN), check("GE1", Health.UNKNOWN)), Check.of(inOutage));
     }
 
     @Test
-    @DisplayName("A never-activated device is reported as not monitored, and its links as unknown")
-    void of_NeverActivatedDevice_MarksDeviceNotMonitoredAndLinksUnknown() {
-        Reading neverActivated = reading(EdgeState.NEVER_ACTIVATED, DeviceStatus.NOT_MONITORED,
-                new Link("GE1", "DISCONNECTED", AT, LinkStatus.UNKNOWN));
+    @DisplayName("A device the vendor doesn't monitor is reported as not monitored, and its links as unknown")
+    void of_NotMonitoredDevice_MarksItNotMonitoredAndLinksUnknown() {
+        Reading notMonitored = reading(DeviceStatus.NOT_MONITORED, new Link("GE1", LinkStatus.UNKNOWN));
 
         assertEquals(List.of(check(null, Health.NOT_MONITORED), check("GE1", Health.UNKNOWN)),
-                Check.of(neverActivated));
+                Check.of(notMonitored));
     }
 
     @Test

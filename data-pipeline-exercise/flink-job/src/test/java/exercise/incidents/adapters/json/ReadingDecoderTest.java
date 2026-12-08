@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 import exercise.incidents.domain.DeviceStatus;
-import exercise.incidents.domain.EdgeState;
 import exercise.incidents.domain.Link;
 import exercise.incidents.domain.LinkStatus;
 import exercise.incidents.domain.Reading;
@@ -40,19 +39,15 @@ class ReadingDecoderTest {
                 new Reading(
                         "SIM-1-00021",
                         Instant.parse("2026-09-01T00:10:00Z"),
-                        EdgeState.CONNECTED,
-                        Instant.parse("2026-08-30T12:00:00Z"),
                         DeviceStatus.HEALTHY,
-                        List.of(
-                                new Link("GE1", "STABLE", Instant.parse("2026-09-01T00:09:30Z"), LinkStatus.HEALTHY),
-                                new Link("GE2", "STABLE", Instant.parse("2026-09-01T00:09:45Z"), LinkStatus.HEALTHY)),
+                        List.of(new Link("GE1", LinkStatus.HEALTHY), new Link("GE2", LinkStatus.HEALTHY)),
                         "{\"companyId\":\"C-CONTOSO\",\"managementStatus\":\"Managed\",\"utcOffsetHours\":-5}"),
                 reading);
     }
 
     @Test
-    @DisplayName("An offline reading is an outage with unknown links keeping their raw state")
-    void decode_OfflineReading_MapsOutageWithUnknownLinks() {
+    @DisplayName("A reading in outage is mapped with its unknown links")
+    void decode_OutageReading_MapsOutageWithUnknownLinks() {
         Reading reading = parsed("""
                 {"serialNumber": "SIM-1-00001", "observedAt": "2026-09-01T00:10:00Z",
                  "edgeState": "OFFLINE", "edgeStateTime": "2026-09-01T00:00:00Z", "deviceStatus": "OUTAGE",
@@ -65,47 +60,27 @@ class ReadingDecoderTest {
                 new Reading(
                         "SIM-1-00001",
                         Instant.parse("2026-09-01T00:10:00Z"),
-                        EdgeState.OFFLINE,
-                        Instant.parse("2026-09-01T00:00:00Z"),
                         DeviceStatus.OUTAGE,
-                        List.of(new Link("GE1", "DISCONNECTED", Instant.parse("2026-09-01T00:00:00Z"), LinkStatus.UNKNOWN)),
+                        List.of(new Link("GE1", LinkStatus.UNKNOWN)),
                         null),
                 reading);
     }
 
     @Test
-    @DisplayName("Missing edgeStateTime and lastActive are read as absent")
-    void decode_MissingEdgeStateTimeAndLastActive_MapsThemToNull() {
-        Reading reading = parsed("""
-                {"serialNumber": "SIM-1-00016", "observedAt": "2026-09-01T00:10:00Z",
-                 "edgeState": "CONNECTED", "deviceStatus": "HEALTHY",
-                 "links": [{"interface": "GE1", "state": "DISCONNECTED", "linkStatus": "FAILED"}]}
-                """);
-
-        assertEquals(
-                new Reading(
-                        "SIM-1-00016",
-                        Instant.parse("2026-09-01T00:10:00Z"),
-                        EdgeState.CONNECTED,
-                        null,
-                        DeviceStatus.HEALTHY,
-                        List.of(new Link("GE1", "DISCONNECTED", null, LinkStatus.FAILED)),
-                        null),
-                reading);
-    }
-
-    @Test
-    @DisplayName("A field outside the format is ignored")
-    void decode_UnknownField_IgnoresIt() {
+    @DisplayName("Fields no incident rule uses, raw states and down-since times among them, are ignored")
+    void decode_FieldsOutsideTheDomain_IgnoresThem() {
         Reading reading = parsed("""
                 {"serialNumber": "SIM-1-00021", "observedAt": "2026-09-01T00:10:00Z",
-                 "edgeState": "CONNECTED", "deviceStatus": "HEALTHY", "links": [],
-                 "firmware": "9.1"}
+                 "edgeState": "CONNECTED", "edgeStateTime": "2026-08-30T12:00:00Z",
+                 "deviceStatus": "HEALTHY", "firmware": "9.1",
+                 "links": [{"interface": "GE1", "state": "DISCONNECTED",
+                            "lastActive": "2026-09-01T00:00:00Z", "linkStatus": "FAILED",
+                            "carrier": "Metro Fiber"}]}
                 """);
 
         assertEquals(
-                new Reading("SIM-1-00021", Instant.parse("2026-09-01T00:10:00Z"), EdgeState.CONNECTED,
-                        null, DeviceStatus.HEALTHY, List.of(), null),
+                new Reading("SIM-1-00021", Instant.parse("2026-09-01T00:10:00Z"), DeviceStatus.HEALTHY,
+                        List.of(new Link("GE1", LinkStatus.FAILED)), null),
                 reading);
     }
 
@@ -119,14 +94,14 @@ class ReadingDecoderTest {
                 """);
 
         assertEquals(
-                new Reading("SIM-1-00019", Instant.parse("2026-09-01T00:10:00Z"), EdgeState.CONNECTED,
-                        null, DeviceStatus.HEALTHY, List.of(), null),
+                new Reading("SIM-1-00019", Instant.parse("2026-09-01T00:10:00Z"),
+                        DeviceStatus.HEALTHY, List.of(), null),
                 reading);
     }
 
     @Test
-    @DisplayName("A never-activated reading is not monitored, with no links")
-    void decode_NeverActivatedReading_MapsNotMonitoredWithNoLinks() {
+    @DisplayName("A not-monitored reading is read with no links")
+    void decode_NotMonitoredReading_MapsNotMonitoredWithNoLinks() {
         Reading reading = parsed("""
                 {"serialNumber": "SIM-1-00020", "observedAt": "2026-09-01T00:10:00Z",
                  "edgeState": "NEVER_ACTIVATED", "edgeStateTime": "2026-08-01T00:00:00Z",
@@ -134,8 +109,8 @@ class ReadingDecoderTest {
                 """);
 
         assertEquals(
-                new Reading("SIM-1-00020", Instant.parse("2026-09-01T00:10:00Z"), EdgeState.NEVER_ACTIVATED,
-                        Instant.parse("2026-08-01T00:00:00Z"), DeviceStatus.NOT_MONITORED, List.of(), null),
+                new Reading("SIM-1-00020", Instant.parse("2026-09-01T00:10:00Z"),
+                        DeviceStatus.NOT_MONITORED, List.of(), null),
                 reading);
     }
 

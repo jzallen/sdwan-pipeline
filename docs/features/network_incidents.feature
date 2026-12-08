@@ -5,8 +5,13 @@ Feature: Opening and resolving network incidents
   device or link is seen healthy again.
 
   Readings for each device arrive about every 3 minutes. Each reading says
-  whether the device is connected or offline, since when, and the state of
-  each of its links.
+  when it was taken, whether the device is connected, offline or not
+  monitored, and the state of each of its links. All times below are the
+  times readings were taken, not the times they arrive.
+
+  The hold starts at the first offline or disconnected reading. An incident
+  opens at the first reading taken at or after the end of the hold, and its
+  opening time is the end of the hold.
 
   Background:
     Given the hold period for a device outage is 5 minutes
@@ -16,72 +21,67 @@ Feature: Opening and resolving network incidents
   Rule: A device outage becomes an incident only after it has lasted 5 minutes
 
     Scenario: A short device outage raises no incident
-      When a reading at 10:02 reports device "EDGE-1" offline since 10:00
-      And a reading at 10:05 reports device "EDGE-1" connected since 10:03
+      When a reading at 10:00 reports device "EDGE-1" offline
+      And a reading at 10:03 reports device "EDGE-1" connected
       Then no incident is opened for device "EDGE-1"
 
-    Scenario: A lasting device outage opens an incident
-      When a reading at 10:02 reports device "EDGE-1" offline since 10:00
-      And a reading at 10:05 reports device "EDGE-1" offline since 10:00
-      Then a device outage incident is opened for "EDGE-1"
-      And the incident start time is 10:00
-
-    Scenario: The hold is measured from when the device went down, not from when it was first seen down
-      When a reading at 10:04 reports device "EDGE-1" offline since 10:00
+    Scenario: A lasting device outage opens an incident at the first reading past the hold
+      When a reading at 10:00 reports device "EDGE-1" offline
+      And a reading at 10:03 reports device "EDGE-1" offline
       Then no incident is opened for device "EDGE-1"
-      When a reading at 10:07 reports device "EDGE-1" offline since 10:00
+      When a reading at 10:06 reports device "EDGE-1" offline
       Then a device outage incident is opened for "EDGE-1"
       And the incident start time is 10:00
+      And the incident opening time is 10:05
 
-    Scenario Outline: An 8-minute device outage opens an incident whenever the readings happen to fall
-      When a reading at <first> reports device "EDGE-1" offline since 10:00
-      And a reading at <second> reports device "EDGE-1" offline since 10:00
-      And a reading at <third> reports device "EDGE-1" <third state> since <third since>
-      And a reading at <fourth> reports device "EDGE-1" connected since 10:08
-      Then exactly one device outage incident is opened for "EDGE-1"
-      And the incident is resolved
-
-      Examples:
-        | first | second | third | third state | third since | fourth |
-        | 10:00 | 10:03  | 10:06 | offline     | 10:00       | 10:09  |
-        | 10:01 | 10:04  | 10:07 | offline     | 10:00       | 10:10  |
-        | 10:02 | 10:05  | 10:08 | connected   | 10:08       | 10:11  |
-
-    Scenario: An outage that outlasted the hold is still reported when its recovery is the first news of it
-      When a reading at 10:02 reports device "EDGE-1" offline since 10:00
-      And a reading at 10:08 reports device "EDGE-1" connected since 10:07
+    Scenario: The hold is measured from the first offline reading
+      When a reading at 10:02 reports device "EDGE-1" offline
+      And a reading at 10:05 reports device "EDGE-1" offline
+      Then no incident is opened for device "EDGE-1"
+      When a reading at 10:08 reports device "EDGE-1" offline
       Then a device outage incident is opened for "EDGE-1"
-      And the incident start time is 10:00
-      And the incident is resolved
+      And the incident start time is 10:02
+      And the incident opening time is 10:07
+
+    Scenario: A recovery past the hold opens and resolves the incident at once
+      When a reading at 10:02 reports device "EDGE-1" offline
+      And a reading at 10:05 reports device "EDGE-1" offline
+      And a reading at 10:08 reports device "EDGE-1" connected
+      Then a device outage incident is opened for "EDGE-1" with opening time 10:07
+      And the incident is resolved at 10:08
 
     Scenario: A device that stops reporting while offline still gets an incident
-      When a reading at 10:02 reports device "EDGE-1" offline since 10:00
+      When a reading at 10:02 reports device "EDGE-1" offline
       And no further readings arrive for device "EDGE-1"
-      And readings for other devices continue until 10:10
+      And readings for other devices continue until 10:12
       Then a device outage incident is opened for "EDGE-1"
+      And the incident opening time is 10:07
 
   Rule: A link failure becomes an incident only after it has lasted 10 minutes
 
     Scenario: A short link failure raises no incident
-      When a reading at 10:03 reports link "GE1" on device "EDGE-1" disconnected since 10:00
+      When a reading at 10:00 reports link "GE1" on device "EDGE-1" disconnected
       And a reading at 10:06 reports link "GE1" on device "EDGE-1" stable
       Then no incident is opened for link "GE1" on device "EDGE-1"
 
     Scenario: A lasting link failure opens an incident
-      When a reading at 10:03 reports link "GE1" on device "EDGE-1" disconnected since 10:00
-      And a reading at 10:09 reports link "GE1" on device "EDGE-1" disconnected since 10:00
+      When a reading at 10:00 reports link "GE1" on device "EDGE-1" disconnected
+      And a reading at 10:09 reports link "GE1" on device "EDGE-1" disconnected
       Then no incident is opened for link "GE1" on device "EDGE-1"
-      When a reading at 10:12 reports link "GE1" on device "EDGE-1" disconnected since 10:00
+      When a reading at 10:12 reports link "GE1" on device "EDGE-1" disconnected
       Then a link failure incident is opened for link "GE1" on device "EDGE-1"
       And the incident start time is 10:00
+      And the incident opening time is 10:10
 
     Scenario: A link failure is not a device outage
-      When a reading at 10:12 reports link "GE1" on device "EDGE-1" disconnected since 10:00
+      When a reading at 10:00 reports link "GE1" on device "EDGE-1" disconnected
+      And a reading at 10:12 reports link "GE1" on device "EDGE-1" disconnected
       Then a link failure incident is opened for link "GE1" on device "EDGE-1"
       And no incident is opened for device "EDGE-1"
 
     Scenario: Each link is judged on its own
-      When a reading at 10:12 reports link "GE1" on device "EDGE-1" disconnected since 10:00
+      When a reading at 10:00 reports link "GE1" on device "EDGE-1" disconnected
+      And a reading at 10:12 reports link "GE1" on device "EDGE-1" disconnected
       And the same reading reports link "GE2" on device "EDGE-1" stable
       Then a link failure incident is opened for link "GE1" on device "EDGE-1"
       And no incident is opened for link "GE2" on device "EDGE-1"
@@ -89,11 +89,11 @@ Feature: Opening and resolving network incidents
   Rule: Repeated bad readings change nothing
 
     Scenario: Further offline readings do not restart the hold
-      When a reading at 10:01 reports device "EDGE-1" offline since 10:00
-      And a reading at 10:04 reports device "EDGE-1" offline since 10:00
-      And a reading at 10:07 reports device "EDGE-1" offline since 10:00
+      When a reading at 10:01 reports device "EDGE-1" offline
+      And a reading at 10:04 reports device "EDGE-1" offline
+      And a reading at 10:07 reports device "EDGE-1" offline
       Then a device outage incident is opened for "EDGE-1"
-      And the incident start time is 10:00
+      And the incident start time is 10:01
 
     Scenario: An open incident is not reported again
       Given a device outage incident is open for "EDGE-1"
@@ -103,7 +103,7 @@ Feature: Opening and resolving network incidents
   Rule: A healthy reading is only news when it ends an incident
 
     Scenario: A healthy reading for a healthy device reports nothing
-      When a reading at 10:03 reports device "EDGE-1" connected since 09:00
+      When a reading at 10:03 reports device "EDGE-1" connected
       Then nothing is reported for device "EDGE-1"
 
     Scenario: The first healthy reading after a device incident resolves it
@@ -120,36 +120,41 @@ Feature: Opening and resolving network incidents
 
     Scenario: A device that goes down again after recovering starts a new hold
       Given a device outage incident for "EDGE-1" was resolved at 10:10
-      When a reading at 10:22 reports device "EDGE-1" offline since 10:20
-      Then no incident is opened for device "EDGE-1"
-      When a reading at 10:25 reports device "EDGE-1" offline since 10:20
+      When a reading at 10:13 reports device "EDGE-1" offline
+      And a reading at 10:16 reports device "EDGE-1" offline
+      Then no new incident is opened for device "EDGE-1"
+      When a reading at 10:19 reports device "EDGE-1" offline
       Then a new device outage incident is opened for "EDGE-1"
-      And the incident start time is 10:20
+      And the incident start time is 10:13
 
   Rule: When the whole device is offline, the device is the problem, not its links
 
     Scenario: An offline device raises one incident, not one per link
-      When a reading at 10:12 reports device "EDGE-1" offline since 10:00
+      When a reading at 10:00 reports device "EDGE-1" offline
+      And a reading at 10:06 reports device "EDGE-1" offline
       And the same reading reports links "GE1" and "GE2" disconnected
       Then a device outage incident is opened for "EDGE-1"
       And no incident is opened for link "GE1" on device "EDGE-1"
       And no incident is opened for link "GE2" on device "EDGE-1"
 
     Scenario: A link failure still on hold is dropped when the device goes offline
-      When a reading at 10:03 reports link "GE1" on device "EDGE-1" disconnected since 10:00
-      And a reading at 10:06 reports device "EDGE-1" offline since 10:05
-      And a reading at 10:12 reports device "EDGE-1" offline since 10:05
+      When a reading at 10:00 reports link "GE1" on device "EDGE-1" disconnected
+      And a reading at 10:03 reports device "EDGE-1" offline
+      And a reading at 10:09 reports device "EDGE-1" offline
+      And a reading at 10:12 reports device "EDGE-1" offline
       Then a device outage incident is opened for "EDGE-1"
       And no incident is opened for link "GE1" on device "EDGE-1"
 
-    Scenario: A link still down after the device recovers starts a fresh hold from the recovery
+    Scenario: A link still down after the device recovers starts a fresh hold
       Given link "GE1" on device "EDGE-1" was disconnected when the device went offline
-      When a reading at 10:15 reports device "EDGE-1" connected since 10:14
+      When a reading at 10:15 reports device "EDGE-1" connected
       And the same reading reports link "GE1" on device "EDGE-1" disconnected
       Then no incident is opened for link "GE1" on device "EDGE-1"
       When a reading at 10:24 reports link "GE1" on device "EDGE-1" disconnected
+      Then no incident is opened for link "GE1" on device "EDGE-1"
+      When a reading at 10:27 reports link "GE1" on device "EDGE-1" disconnected
       Then a link failure incident is opened for link "GE1" on device "EDGE-1"
-      And the incident start time is 10:14
+      And the incident start time is 10:15
 
     Scenario: A link incident already open is not resolved by the device going offline
       Given a link failure incident is open for link "GE1" on device "EDGE-1"
@@ -159,34 +164,60 @@ Feature: Opening and resolving network incidents
       And the same reading reports link "GE1" on device "EDGE-1" stable
       Then the link failure incident for link "GE1" on device "EDGE-1" is resolved
 
-  Rule: A device that was never activated is not monitored
+  Rule: A device that is not monitored is neither down nor recovered
 
     Scenario: A never-activated device raises no incident however long it stays that way
-      Given device "EDGE-9" has never been activated
-      When readings report device "EDGE-9" as never activated for 30 minutes
-      Then no incident is opened for device "EDGE-9"
+      Given device "EDGE-20" has never been activated
+      When readings report device "EDGE-20" as not monitored for 30 minutes
+      Then no incident is opened for device "EDGE-20"
 
-    Scenario: A device on hold that is reported as never activated raises no incident
-      When a reading at 10:02 reports device "EDGE-1" offline since 10:00
-      And a reading at 10:05 reports device "EDGE-1" as never activated
-      Then no incident is opened for device "EDGE-1"
+    Scenario: A not-monitored reading during an outage keeps the hold running
+      When a reading at 10:02 reports device "EDGE-1" offline
+      And a reading at 10:05 reports device "EDGE-1" as not monitored
+      And a reading at 10:08 reports device "EDGE-1" offline
+      Then a device outage incident is opened for "EDGE-1"
+      And the incident start time is 10:02
+      And the incident opening time is 10:07
 
-    Scenario: A never-activated reading does not count as a recovery
+    Scenario: A device taken out of service while down still opens once its hold runs out
+      When a reading at 10:02 reports device "EDGE-1" offline
+      And a reading at 10:05 reports device "EDGE-1" as not monitored
+      And a reading at 10:08 reports device "EDGE-1" as not monitored
+      Then a device outage incident is opened for "EDGE-1"
+      And the incident opening time is 10:07
+
+    Scenario: A not-monitored reading does not count as a recovery
       Given a device outage incident is open for "EDGE-1"
-      When a reading reports device "EDGE-1" as never activated
+      When a reading reports device "EDGE-1" as not monitored
       Then the device outage incident for "EDGE-1" stays open
 
-  Rule: Readings are judged in the order they were taken, not the order they arrive
+  Rule: A reading older than one already applied is ignored
 
     Scenario: An older reading that arrives late cannot undo a newer one
-      When a reading taken at 10:06 reports device "EDGE-1" offline since 10:00
-      And a reading taken at 10:03 arrives afterwards and reports device "EDGE-1" connected
+      Given a device outage incident is open for "EDGE-1"
+      When a reading taken at 10:09 reports device "EDGE-1" offline
+      And a reading taken at 10:08 arrives afterwards and reports device "EDGE-1" connected
       Then the device outage incident for "EDGE-1" stays open
+      And the late reading is counted as dropped
 
-    Scenario: An older offline reading cannot reopen a recovered device
-      When a reading taken at 10:06 reports device "EDGE-1" connected since 10:03
-      And a reading taken at 10:02 arrives afterwards and reports device "EDGE-1" offline since 10:00
-      Then no incident is opened for device "EDGE-1"
+    Scenario: An older offline reading cannot start a hold for an outage already over
+      When a reading taken at 10:06 reports device "EDGE-1" connected
+      And a reading taken at 10:02 arrives afterwards and reports device "EDGE-1" offline
+      Then no hold is started for device "EDGE-1"
+      And the late reading is counted as dropped
+
+    Scenario: The same reading arriving twice is applied once
+      When a reading taken at 10:02 reports device "EDGE-1" offline
+      And the same reading taken at 10:02 arrives again
+      Then the second copy is counted as dropped
+
+  Rule: Replaying the readings gives the same incidents
+
+    Scenario: A replay of the readings republishes the same incidents
+      Given an 8-minute device outage of "EDGE-1" was opened and resolved
+      When the job is redeployed and reads every reading again from the start
+      Then the incident is opened and resolved again
+      And it has the same incident ID, start, opening and resolution times
 
   Rule: Every incident says who is affected
 
@@ -197,13 +228,15 @@ Feature: Opening and resolving network incidents
 
     Scenario: A device missing from company inventory still gets an incident
       Given device "EDGE-19" is not in the company inventory
-      When a reading at 10:06 reports device "EDGE-19" offline since 10:00
+      When a reading at 10:00 reports device "EDGE-19" offline
+      And a reading at 10:06 reports device "EDGE-19" offline
       Then a device outage incident is opened for "EDGE-19"
       And the incident is marked as having no known company
 
     @assumption
     Scenario: An unmanaged device still gets an incident
       Given device "EDGE-23" has management status "Unmanaged"
-      When a reading at 10:06 reports device "EDGE-23" offline since 10:00
+      When a reading at 10:00 reports device "EDGE-23" offline
+      And a reading at 10:06 reports device "EDGE-23" offline
       Then a device outage incident is opened for "EDGE-23"
       And the incident shows management status "Unmanaged"
