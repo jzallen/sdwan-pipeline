@@ -28,8 +28,8 @@ class IncidentRuleTest {
         return new Check("EDGE-1", "GE1", health, at(time), COMPANY);
     }
 
-    private static Decision quiet(Hold next, TimerInstruction timer) {
-        return new Decision(next, Optional.empty(), timer);
+    private static Decision quiet(Hold resultingHold, TimerInstruction timer) {
+        return new Decision(resultingHold, Optional.empty(), timer);
     }
 
     @Test

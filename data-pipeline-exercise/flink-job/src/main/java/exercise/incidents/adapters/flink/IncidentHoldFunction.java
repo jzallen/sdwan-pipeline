@@ -17,7 +17,7 @@ import org.apache.flink.util.Collector;
 /**
  * Runs {@link IncidentRule} for one key. The rule decides; this function only
  * keeps the key's hold in Flink state and carries out each {@link Decision}:
- * it stores the next hold, registers or deletes the processing-time hold
+ * it stores the resulting hold, registers or deletes the processing-time hold
  * timer as told, and emits the incident.
  */
 public final class IncidentHoldFunction extends KeyedProcessFunction<String, Check, Incident> {
@@ -44,11 +44,11 @@ public final class IncidentHoldFunction extends KeyedProcessFunction<String, Che
     }
 
     private void apply(Decision decision, TimerService timers, Collector<Incident> out) throws Exception {
-        StoredHold next = StoredHold.of(decision.next());
-        if (next == null) {
+        StoredHold stored = StoredHold.of(decision.resultingHold());
+        if (stored == null) {
             hold.clear();
         } else {
-            hold.update(next);
+            hold.update(stored);
         }
         TimerInstruction timer = decision.timer();
         if (timer instanceof TimerInstruction.Start start) {
