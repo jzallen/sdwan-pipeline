@@ -169,7 +169,7 @@ Each ADR lists the narrower assumptions behind its decisions: [ADR-0001](docs/ad
 
 Everything the brief asks for is built. What is left is in the ADRs' follow-ups and consequences:
 
-- [ADR-0001 follow-ups](docs/adr/0001-dagster-polling-enrichment-publishing.md#follow-ups): a registered schema for `network-events`, and a freshness check per host.
+- [ADR-0001 follow-ups](docs/adr/0001-dagster-polling-enrichment-publishing.md#follow-ups): a registered schema for `network-events`.
 - [ADR-0002 follow-ups](docs/adr/0002-flink-incident-hold-timers.md#follow-ups): checkpointing and savepoints on redeploy, so a redeploy stops republishing past incidents.
 - [ADR-0003 consequences](docs/adr/0003-incident-identity-from-reading-time.md#consequences): the rare case where a very late `host_3` run's first down reading is dropped.
 

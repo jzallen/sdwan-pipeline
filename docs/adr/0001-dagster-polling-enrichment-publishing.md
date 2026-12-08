@@ -138,7 +138,6 @@ New fields can be added at any time. Removing a field or changing what it means 
 - [ ] Retry with backoff on a vendor 5xx or timeout, still inside the 3-minute window
 - [ ] Register a schema (Avro or JSON Schema) for `network-events`
 - [x] Flag inventory rows no vendor host reports, with the daily `company_inventory` check (see the `COMPANY-ONLY-*` decision above)
-- [ ] Add a freshness check that alerts when a host hasn't published for more than 2 ticks
 
 ## Assumptions
 
