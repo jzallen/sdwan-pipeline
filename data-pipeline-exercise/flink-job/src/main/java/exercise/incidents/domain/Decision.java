@@ -13,7 +13,7 @@ public record Decision(Hold next, Optional<Incident> incident, TimerInstruction 
         return new Decision(next, Optional.empty(), timer);
     }
 
-    static Decision publishing(Hold next, Incident incident) {
-        return new Decision(next, Optional.of(incident), TimerInstruction.KEEP);
+    static Decision publishing(Hold next, Incident incident, TimerInstruction timer) {
+        return new Decision(next, Optional.of(incident), timer);
     }
 }

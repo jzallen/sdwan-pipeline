@@ -55,9 +55,12 @@ public final class IncidentHoldFunction extends KeyedProcessFunction<String, Che
             long at = timers.currentProcessingTime() + start.after().toMillis();
             timers.registerProcessingTimeTimer(at);
             timerAt.update(at);
-        } else if (timer instanceof TimerInstruction.Cancel && timerAt.value() != null) {
-            timers.deleteProcessingTimeTimer(timerAt.value());
-            timerAt.clear();
+        } else if (timer instanceof TimerInstruction.Cancel) {
+            Long at = timerAt.value();
+            if (at != null) {
+                timers.deleteProcessingTimeTimer(at);
+                timerAt.clear();
+            }
         }
         decision.incident().ifPresent(out::collect);
     }

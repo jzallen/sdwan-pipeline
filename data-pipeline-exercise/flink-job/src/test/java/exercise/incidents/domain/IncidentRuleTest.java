@@ -130,7 +130,7 @@ class IncidentRuleTest {
                         null,
                         Optional.of(Incident.resolved(
                                 IncidentType.DEVICE_OUTAGE, "EDGE-1", null, at("10:00"), at("10:09"), COMPANY)),
-                        TimerInstruction.KEEP),
+                        TimerInstruction.CANCEL),
                 IncidentRule.onCheck(open, device(Health.UP, "10:09")));
     }
 

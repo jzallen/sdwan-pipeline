@@ -38,6 +38,15 @@ class FlinkTypesTest {
     }
 
     @Test
+    @DisplayName("A link check survives Flink's serializer without Kryo")
+    void checkSerializer_LinkCheckWithCompany_RoundTripsUnchanged() throws Exception {
+        Check check = new Check(
+                "EDGE-1", "GE1", Health.DOWN, Instant.parse("2026-12-07T10:00:00Z"), "{\"companyId\":\"C-NORTH\"}");
+
+        assertEquals(check, roundTrip(FlinkTypes.CHECK, check));
+    }
+
+    @Test
     @DisplayName("A stored hold survives Flink's serializer without Kryo")
     void storedHoldSerializer_OpenHold_RoundTripsUnchanged() throws Exception {
         StoredHold hold = new StoredHold(

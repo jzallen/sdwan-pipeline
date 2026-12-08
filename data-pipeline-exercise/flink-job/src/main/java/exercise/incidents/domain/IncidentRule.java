@@ -15,8 +15,8 @@ import java.time.Instant;
  *       timer {@link Check#hold()} from now.</li>
  *   <li>A further down check changes nothing: the timer is not restarted.</li>
  *   <li>The timer firing on a pending hold opens the incident.</li>
- *   <li>An up check clears the hold. If an incident was open, it is resolved;
- *       if the hold was pending, its timer is cancelled.</li>
+ *   <li>An up check clears the hold and cancels its timer. If an incident was
+ *       open, it is resolved.</li>
  *   <li>An unknown check drops a pending hold and cancels its timer. An open
  *       incident stays open.</li>
  * </ul>
@@ -33,7 +33,7 @@ public final class IncidentRule {
                     ? Decision.of(new Pending(check), new Start(check.hold()))
                     : Decision.of(hold, TimerInstruction.KEEP);
             case UP -> hold instanceof Open open
-                    ? Decision.publishing(null, resolved(open, check.at()))
+                    ? Decision.publishing(null, resolved(open, check.at()), TimerInstruction.CANCEL)
                     : clear(hold);
             case UNKNOWN -> hold instanceof Open ? Decision.of(hold, TimerInstruction.KEEP) : clear(hold);
         };
@@ -48,7 +48,8 @@ public final class IncidentRule {
         return Decision.publishing(
                 new Open(first),
                 Incident.opened(first.type(), first.serialNumber(), first.interfaceName(),
-                        first.at(), now, first.company()));
+                        first.at(), now, first.company()),
+                TimerInstruction.KEEP);
     }
 
     /** Ends a pending hold, or leaves a healthy key as it is. */
