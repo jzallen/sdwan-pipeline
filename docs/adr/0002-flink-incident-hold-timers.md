@@ -73,7 +73,7 @@ Records on `network-incidents` use Kafka key `serialNumber`:
 
 ## Consequences
 
-- **Correctness.** The simulator's 3-min device and 6-min link outages open nothing. Its 8-min, 14-min and permanent outages open incidents. [PALM-35](https://linear.app/tackle-chop-urgent/issue/PALM-35) confirmed this on a live run.
+- **Correctness.** The simulator's 3-min device and 6-min link outages open nothing. Its 8-min, 14-min and permanent outages open incidents. [PALM-35](https://linear.app/tackle-chop-urgent/issue/PALM-35) confirmed this on a live run of `0cceb28` (PR #17), on 2026-12-08.
 - **Latency.** In the live run the next reading opened every incident; the timer never had to. With polls 3 min apart, that reading comes about 1 min after `openedAt` for a device (+6 min after `startedAt`) and 2 min for a link (+12 min). The timer only opens an incident when the key's own readings stop, 4 to 7 min after the deadline.
 - **Replays.** A redeploy replays the whole topic. Past outages open and resolve again with their original times, and the same `incidentId` and body. Consumers deduplicate on `incidentId`.
 - **Duplicates.** The sink is at-least-once, and every redeploy republishes past incidents.

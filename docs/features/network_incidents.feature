@@ -167,9 +167,9 @@ Feature: Opening and resolving network incidents
   Rule: A device that is not monitored is neither down nor recovered
 
     Scenario: A never-activated device raises no incident however long it stays that way
-      Given device "EDGE-9" has never been activated
-      When readings report device "EDGE-9" as not monitored for 30 minutes
-      Then no incident is opened for device "EDGE-9"
+      Given device "EDGE-20" has never been activated
+      When readings report device "EDGE-20" as not monitored for 30 minutes
+      Then no incident is opened for device "EDGE-20"
 
     Scenario: A not-monitored reading during an outage keeps the hold running
       When a reading at 10:02 reports device "EDGE-1" offline

@@ -27,8 +27,9 @@ one job, `network-incidents`, in state RUNNING. Its graph has two boxes: the
 
 `staleChecksDropped` counts readings dropped because their key had already
 applied a reading at the same time or later. Click the `incident-holds`
-vertex, open **Metrics**, and add `0.incident-holds.staleChecksDropped`. It is
-a subtask metric: the vertex-level metric list doesn't show it. Expect 0, or
+vertex, open **Metrics**, and add `0.incident-holds.staleChecksDropped`
+(`0` is the subtask). From the REST API, ask the subtask's metrics, as below:
+the vertex-level `/metrics` endpoint doesn't list it. Expect 0, or
 close to it; only an overlapping `host_3` run that publishes late adds to it.
 
 The same from the command line:
@@ -62,12 +63,12 @@ docker compose exec kafka /opt/kafka/bin/kafka-get-offsets.sh \
   --bootstrap-server localhost:9092 --topic network-incidents   # record count
 ```
 
-Incidents look like this:
+Each line is the publish time, the key and the body:
 
 ```text
-SIM-1-00001 | {"incidentId":"SIM-1-00001:DEVICE_OUTAGE:1796708620","event":"OPENED","type":"DEVICE_OUTAGE","serialNumber":"SIM-1-00001","interface":null,"startedAt":"2026-12-08T05:43:40Z","openedAt":"2026-12-08T05:48:40Z","company":{"companyId":"C-NORTH",...,"managementStatus":"Managed",...}}
-SIM-1-00016 | {"incidentId":"SIM-1-00016|GE1:LINK_FAILURE:1796708620","event":"OPENED","type":"LINK_FAILURE","serialNumber":"SIM-1-00016","interface":"GE1",...,"startedAt":"2026-12-08T05:43:40Z","openedAt":"2026-12-08T05:53:40Z",...}
-SIM-3-00007 | {"incidentId":"SIM-3-00007:DEVICE_OUTAGE:1796709285","event":"RESOLVED",...,"startedAt":"2026-12-08T05:54:45Z","resolvedAt":"2026-12-08T06:00:46Z","durationSeconds":361,...}
+CreateTime:1796708980125 | SIM-1-00001 | {"incidentId":"SIM-1-00001:DEVICE_OUTAGE:1796708620","event":"OPENED","type":"DEVICE_OUTAGE","serialNumber":"SIM-1-00001","interface":null,"startedAt":"2026-12-08T05:43:40Z","openedAt":"2026-12-08T05:48:40Z","company":{"companyId":"C-NORTH",...,"managementStatus":"Managed",...}}
+CreateTime:1796709340093 | SIM-1-00016 | {"incidentId":"SIM-1-00016|GE1:LINK_FAILURE:1796708620","event":"OPENED","type":"LINK_FAILURE","serialNumber":"SIM-1-00016","interface":"GE1",...,"startedAt":"2026-12-08T05:43:40Z","openedAt":"2026-12-08T05:53:40Z",...}
+CreateTime:1796709646410 | SIM-3-00007 | {"incidentId":"SIM-3-00007:DEVICE_OUTAGE:1796709285","event":"RESOLVED",...,"startedAt":"2026-12-08T05:54:45Z","resolvedAt":"2026-12-08T06:00:46Z","durationSeconds":361,...}
 ```
 
 ## 4. Expected incidents
