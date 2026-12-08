@@ -28,7 +28,7 @@ class IncidentRuleTest {
         return new Check("EDGE-1", "GE1", health, at(time), COMPANY);
     }
 
-    private static Decision quiet(Hold resultingHold, TimerInstruction timer) {
+    private static Decision withoutIncident(Hold resultingHold, TimerInstruction timer) {
         return new Decision(resultingHold, Optional.empty(), timer);
     }
 
@@ -37,7 +37,7 @@ class IncidentRuleTest {
     void onCheck_DownOnHealthyDevice_StartsPendingHoldAndFiveMinuteTimer() {
         Check down = device(Health.DOWN, "10:00");
 
-        assertEquals(quiet(new Pending(down), new Start(Duration.ofMinutes(5))), IncidentRule.onCheck(null, down));
+        assertEquals(withoutIncident(new Pending(down), new Start(Duration.ofMinutes(5))), IncidentRule.onCheck(null, down));
     }
 
     @Test
@@ -45,7 +45,7 @@ class IncidentRuleTest {
     void onCheck_DownOnHealthyLink_StartsPendingHoldAndTenMinuteTimer() {
         Check down = link(Health.DOWN, "10:00");
 
-        assertEquals(quiet(new Pending(down), new Start(Duration.ofMinutes(10))), IncidentRule.onCheck(null, down));
+        assertEquals(withoutIncident(new Pending(down), new Start(Duration.ofMinutes(10))), IncidentRule.onCheck(null, down));
     }
 
     @Test
@@ -53,7 +53,7 @@ class IncidentRuleTest {
     void onCheck_DownWhilePending_KeepsFirstDownAndTimer() {
         Hold pending = new Pending(device(Health.DOWN, "10:00"));
 
-        assertEquals(quiet(pending, TimerInstruction.KEEP), IncidentRule.onCheck(pending, device(Health.DOWN, "10:03")));
+        assertEquals(withoutIncident(pending, TimerInstruction.KEEP), IncidentRule.onCheck(pending, device(Health.DOWN, "10:03")));
     }
 
     @Test
@@ -61,13 +61,13 @@ class IncidentRuleTest {
     void onCheck_UpWhilePending_ClearsHoldAndCancelsTimer() {
         Hold pending = new Pending(device(Health.DOWN, "10:00"));
 
-        assertEquals(quiet(null, TimerInstruction.CANCEL), IncidentRule.onCheck(pending, device(Health.UP, "10:03")));
+        assertEquals(withoutIncident(null, TimerInstruction.CANCEL), IncidentRule.onCheck(pending, device(Health.UP, "10:03")));
     }
 
     @Test
     @DisplayName("An up check on a healthy key reports nothing")
     void onCheck_UpOnHealthyKey_ChangesNothing() {
-        assertEquals(quiet(null, TimerInstruction.KEEP), IncidentRule.onCheck(null, device(Health.UP, "10:00")));
+        assertEquals(withoutIncident(null, TimerInstruction.KEEP), IncidentRule.onCheck(null, device(Health.UP, "10:00")));
     }
 
     @Test
@@ -103,13 +103,13 @@ class IncidentRuleTest {
     void onTimer_OpenHold_ChangesNothing() {
         Hold open = new Open(device(Health.DOWN, "10:00"));
 
-        assertEquals(quiet(open, TimerInstruction.KEEP), IncidentRule.onTimer(open, at("10:20")));
+        assertEquals(withoutIncident(open, TimerInstruction.KEEP), IncidentRule.onTimer(open, at("10:20")));
     }
 
     @Test
     @DisplayName("The timer on a cleared key does nothing")
     void onTimer_HealthyKey_ChangesNothing() {
-        assertEquals(quiet(null, TimerInstruction.KEEP), IncidentRule.onTimer(null, at("10:20")));
+        assertEquals(withoutIncident(null, TimerInstruction.KEEP), IncidentRule.onTimer(null, at("10:20")));
     }
 
     @Test
@@ -117,7 +117,7 @@ class IncidentRuleTest {
     void onCheck_DownWhileOpen_ChangesNothing() {
         Hold open = new Open(device(Health.DOWN, "10:00"));
 
-        assertEquals(quiet(open, TimerInstruction.KEEP), IncidentRule.onCheck(open, device(Health.DOWN, "10:06")));
+        assertEquals(withoutIncident(open, TimerInstruction.KEEP), IncidentRule.onCheck(open, device(Health.DOWN, "10:06")));
     }
 
     @Test
@@ -139,7 +139,7 @@ class IncidentRuleTest {
     void onCheck_UnknownWhilePending_ClearsHoldAndCancelsTimer() {
         Hold pending = new Pending(link(Health.DOWN, "10:00"));
 
-        assertEquals(quiet(null, TimerInstruction.CANCEL), IncidentRule.onCheck(pending, link(Health.UNKNOWN, "10:03")));
+        assertEquals(withoutIncident(null, TimerInstruction.CANCEL), IncidentRule.onCheck(pending, link(Health.UNKNOWN, "10:03")));
     }
 
     @Test
@@ -147,6 +147,6 @@ class IncidentRuleTest {
     void onCheck_UnknownWhileOpen_KeepsIncidentOpen() {
         Hold open = new Open(link(Health.DOWN, "10:00"));
 
-        assertEquals(quiet(open, TimerInstruction.KEEP), IncidentRule.onCheck(open, link(Health.UNKNOWN, "10:12")));
+        assertEquals(withoutIncident(open, TimerInstruction.KEEP), IncidentRule.onCheck(open, link(Health.UNKNOWN, "10:12")));
     }
 }
