@@ -61,7 +61,7 @@ Other diagrams: [polling sequence](docs/diagrams/02-polling-sequence.md) (two se
 
 ### Layering and throughput
 
-Both services separate framework code from business rules. In the Flink job, the hold rule and its records live in `exercise.incidents.domain` with no Flink, Kafka, or JSON dependencies. Adapters handle reading JSON, running Flink state and timers, and talking to Kafka. An ArchUnit test fails the build if the domain depends on any of them. The Dagster code follows the same pattern. Enrichment and status rules are plain Python, and the vendor API and Kafka sit behind resources. This keeps each rule readable in one place and lets it be tested without a framework or a broker. The current assumption is that this layering does not limit throughput. Throughput is bounded instead by deliberate choices made for reproducible replays, which are one partition, parallelism 1, and a watermark after every check. This has not been load tested, and a load test should be run to confirm it.
+Both services separate framework code from business rules. In the Flink job, the hold rule and its records live in `exercise.incidents.domain` with no Flink, Kafka, or JSON dependencies. Adapters handle reading JSON, running Flink state and timers, and talking to Kafka. An ArchUnit test fails the build if the domain depends on any of them. The Dagster code follows the same pattern. Enrichment and status rules are plain Python, and the vendor API and Kafka sit behind resources. This keeps each rule readable in one place and lets it be tested without a framework or a broker. The current assumption is that this layering does not limit throughput. This has not been load tested, and a load test should be run to confirm it.
 
 ### Design consequences that are not bugs
 
@@ -81,7 +81,7 @@ Each vendor host is a dynamic partition of the `network_events_published` asset,
 
 **What happens when a run is still in progress and the next tick fires.**
 
-Runs are allowed to overlap, with a 4 min timeout for the request (expected wait for host_3 plus 1 min) and a 30 s timeout for the flush to the Kafka topic, for a max possible runtime of 4.5 min for a single host before the run is failed. With ticks every 3 min, this means a host has at most two runs in flight at once. The sensor logs when a host still has an earlier run in flight, but polls it again anyway, so no host misses a reading. Both runs publish, and each record carries the vendor's `observedAt` snapshot time, so the Flink job uses event time and drops any reading older than the last one it applied for that key.
+Runs are allowed to overlap, with a 4 min timeout for the request (expected wait for host_3 plus 1 min) and a 30 s timeout for the flush to the Kafka topic. The sensor logs when a host still has an earlier run in flight, but polls it again anyway, so no host misses a reading. Both runs publish, and each record carries the vendor's `observedAt` snapshot time, so the Flink job uses event time and drops any reading older than the last one it applied for that key.
 
 **What you publish for a serial with no company row, and for a company row with no vendor edge.**
 
