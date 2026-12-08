@@ -43,11 +43,13 @@ class CheckTest {
     }
 
     @Test
-    @DisplayName("A never-activated device is not judged")
-    void of_NeverActivatedDevice_MarksDeviceUnknown() {
-        Reading neverActivated = reading(EdgeState.NEVER_ACTIVATED, DeviceStatus.NOT_MONITORED);
+    @DisplayName("A never-activated device is reported as not monitored, and its links as unknown")
+    void of_NeverActivatedDevice_MarksDeviceNotMonitoredAndLinksUnknown() {
+        Reading neverActivated = reading(EdgeState.NEVER_ACTIVATED, DeviceStatus.NOT_MONITORED,
+                new Link("GE1", "DISCONNECTED", AT, LinkStatus.UNKNOWN));
 
-        assertEquals(List.of(check(null, Health.UNKNOWN)), Check.of(neverActivated));
+        assertEquals(List.of(check(null, Health.NOT_MONITORED), check("GE1", Health.UNKNOWN)),
+                Check.of(neverActivated));
     }
 
     @Test

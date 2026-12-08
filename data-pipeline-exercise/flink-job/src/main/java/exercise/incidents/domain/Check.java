@@ -21,23 +21,29 @@ public record Check(String serialNumber, String interfaceName, Health health, In
     /** How long a link must stay disconnected before it is an incident. */
     public static final Duration LINK_HOLD = Duration.ofMinutes(10);
 
-    /** What a check says: the thing is up, down, or not judged by this reading. */
+    /**
+     * What a check says: the thing is up or down, or this reading doesn't
+     * judge it. {@link #UNKNOWN} is a link the reading can't judge.
+     * {@link #NOT_MONITORED} is a device the vendor reports as not monitored,
+     * which says nothing about whether it is up.
+     */
     public enum Health {
         UP,
         DOWN,
-        UNKNOWN
+        UNKNOWN,
+        NOT_MONITORED
     }
 
     /**
-     * Splits a reading into checks. A {@code NEVER_ACTIVATED} device is
-     * {@link Health#UNKNOWN}. While the device is not connected it speaks for
-     * its links, so every link is {@link Health#UNKNOWN} too.
+     * Splits a reading into checks. A {@code NOT_MONITORED} device is
+     * {@link Health#NOT_MONITORED}. While the device is not up it speaks for
+     * its links, so every link is {@link Health#UNKNOWN}.
      */
     public static List<Check> of(Reading reading) {
         Health device = switch (reading.deviceStatus()) {
             case HEALTHY -> Health.UP;
             case OUTAGE -> Health.DOWN;
-            case NOT_MONITORED -> Health.UNKNOWN;
+            case NOT_MONITORED -> Health.NOT_MONITORED;
         };
         List<Check> checks = new ArrayList<>();
         checks.add(new Check(reading.serialNumber(), null, device, reading.observedAt(), reading.company()));

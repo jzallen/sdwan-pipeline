@@ -47,11 +47,20 @@ class FlinkTypesTest {
     }
 
     @Test
-    @DisplayName("A stored hold survives Flink's serializer")
-    void storedHoldSerializer_OpenHold_RoundTripsUnchanged() throws Exception {
-        StoredHold hold = new StoredHold(
-                new Check("EDGE-1", null, Health.DOWN, Instant.parse("2026-12-07T10:00:00Z"), null), true);
+    @DisplayName("A stored key state with an open hold survives Flink's serializer")
+    void storedKeyStateSerializer_OpenHold_RoundTripsUnchanged() throws Exception {
+        StoredKeyState state = new StoredKeyState(
+                new Check("EDGE-1", null, Health.DOWN, Instant.parse("2026-12-07T10:00:00Z"), null), true,
+                Instant.parse("2026-12-07T10:06:00Z"));
 
-        assertEquals(hold, roundTrip(FlinkTypes.STORED_HOLD, hold));
+        assertEquals(state, roundTrip(FlinkTypes.STORED_KEY_STATE, state));
+    }
+
+    @Test
+    @DisplayName("A stored key state for a healthy key survives Flink's serializer")
+    void storedKeyStateSerializer_HealthyKey_RoundTripsUnchanged() throws Exception {
+        StoredKeyState state = new StoredKeyState(null, false, Instant.parse("2026-12-07T10:06:00Z"));
+
+        assertEquals(state, roundTrip(FlinkTypes.STORED_KEY_STATE, state));
     }
 }

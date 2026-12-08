@@ -14,7 +14,7 @@ public final class FlinkTypes {
 
     public static final TypeInformation<Check> CHECK = TypeInformation.of(Check.class);
     public static final TypeInformation<Incident> INCIDENT = TypeInformation.of(Incident.class);
-    public static final TypeInformation<StoredHold> STORED_HOLD = TypeInformation.of(StoredHold.class);
+    public static final TypeInformation<StoredKeyState> STORED_KEY_STATE = TypeInformation.of(StoredKeyState.class);
 
     private FlinkTypes() {
     }
