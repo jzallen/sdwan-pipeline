@@ -208,27 +208,32 @@ class IncidentHoldFunctionTest {
     }
 
     /**
-     * A restart replaying the topic: the same link readings must give the same
-     * incident whether the hold timer fires before the unknown reading or not.
-     * The link is down at 10:00 (deadline 10:10), unknown at 10:11 while its
-     * device is offline, down again at 10:14 and up at 10:20.
+     * A link's unknown reading, sent while its device is offline, drops a
+     * pending hold but keeps an open incident. So if it arrives after the
+     * deadline, the outcome must not depend on whether the hold timer fired
+     * first. Otherwise a live run and a replay would split one outage into two
+     * incident IDs.
+     *
+     * <p>The link is down at 10:00 (deadline 10:10), unknown at 10:11, down
+     * again at 10:14 and up at 10:20. Run three ways:
      *
      * <ul>
-     *   <li><b>Timer first</b>, like a live run where another host's reading
-     *       moved the watermark past 10:10 before this one arrived: the timer
-     *       opens the incident, and the unknown reading keeps it open.</li>
-     *   <li><b>Reading first</b>, like a fast replay where no watermark comes
-     *       until the end: the 10:11 reading is past the deadline, so it opens
-     *       the incident on evidence instead of dropping the hold.</li>
-     *   <li><b>Job watermarks</b>, as {@link ReadingTimeWatermarks} emits them:
-     *       also reading first, since the watermark trails by 4 minutes.</li>
+     *   <li><b>Timer first</b>, as live when other readings have moved the
+     *       watermark past 10:10: the timer opens the incident, and the unknown
+     *       reading keeps it open.</li>
+     *   <li><b>Reading first</b>, as in a fast replay: the unknown reading is
+     *       past the deadline, so it opens the incident before it is applied,
+     *       instead of dropping the hold.</li>
+     *   <li><b>Job watermarks</b>, as {@link ReadingTimeWatermarks} emits them,
+     *       which is reading first.</li>
      * </ul>
      *
-     * <p>All three give one incident starting at 10:00, opened at 10:10.
+     * <p>Each gives one incident from 10:00. Had the hold been dropped, the
+     * 10:14 reading would start a second one.
      */
     @Test
-    @DisplayName("The same readings give the same incident whether the timer or the next reading comes first")
-    void processElement_TimerOrReadingFirst_SameIncident() throws Exception {
+    @DisplayName("A link's unknown reading past the deadline gives the same incident whether or not the timer fired first")
+    void processElement_LinkUnknownPastDeadline_SameIncidentWhetherTimerOrReadingFirst() throws Exception {
         Check down = link(Health.DOWN, "10:00");
         Check unknown = link(Health.UNKNOWN, "10:11");
         Check downAgain = link(Health.DOWN, "10:14");
