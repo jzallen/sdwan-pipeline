@@ -4,7 +4,7 @@ This repository is a solution to the [SD-WAN devices monitoring pipeline exercis
 
 ## Summary
 
-A Dagster job polls the three vendor hosts every 3 minutes, enriches each edge from the company inventory, and publishes one reading per edge to `network-events`. A Flink job reads those readings, holds a device outage for 5 minutes and a link failure for 10, and writes `OPENED` and `RESOLVED` incidents to `network-incidents`. It works: [PALM-35](https://linear.app/tackle-chop-urgent/issue/PALM-35/end-to-end-check-incidents-on-network-incidents) confirmed on a live run of `0cceb28` that the simulator's 3-minute device and 6-minute link outages open no incident, and its 8-minute, 14-minute and permanent outages do. `VENDOR_DELAY_SCALE` stayed at `1`.
+A Dagster job polls the three vendor hosts every 3 minutes, enriches each edge from the company inventory, and publishes one reading per edge to `network-events`. A Flink job reads those readings, holds a device outage for 5 minutes and a link failure for 10, and writes `OPENED` and `RESOLVED` incidents to `network-incidents`. It works: a live end-to-end run of `0cceb28`, using the [verification commands](docs/verification/network-incidents.md), confirmed that the simulator's 3-minute device and 6-minute link outages open no incident, and its 8-minute, 14-minute and permanent outages do. `VENDOR_DELAY_SCALE` stayed at `1`.
 
 What the brief asks to be sent back, and where it is:
 
@@ -156,7 +156,7 @@ The full checks, with the expected incidents per simulator case and the redeploy
 
 ## Assumptions
 
-Working assumptions from [PALM-20](https://linear.app/tackle-chop-urgent/issue/PALM-20/sd-wan-outage-incidents-for-the-operations-team), open until someone confirms them:
+Working assumptions, open until someone confirms them:
 
 - Unmanaged devices still raise incidents. Their management status is shown, so the team can decide whether to act.
 - Measuring the hold from the vendor's "down since" time is the right reading of the 5- and 10-minute rules.
