@@ -1,19 +1,27 @@
 package exercise.incidents.domain;
 
-import java.util.Optional;
+import java.util.List;
 
 /**
  * Everything the caller has to act on after one check or one timer: the key's
- * resulting hold (null when healthy), the incident to publish, if any, and what to
- * do with the hold timer.
+ * resulting state, the incidents to publish in order, and what to do with the
+ * hold timer.
+ *
+ * <p>{@code stale} is true when the check was dropped because it was not newer
+ * than the key's last applied check. The state is then unchanged, and nothing
+ * is published.
  */
-public record Decision(Hold resultingHold, Optional<Incident> incident, TimerInstruction timer) {
+public record Decision(KeyState resultingState, List<Incident> incidents, TimerInstruction timer, boolean stale) {
 
-    static Decision of(Hold resultingHold, TimerInstruction timer) {
-        return new Decision(resultingHold, Optional.empty(), timer);
+    public Decision {
+        incidents = List.copyOf(incidents);
     }
 
-    static Decision publishing(Hold resultingHold, Incident incident, TimerInstruction timer) {
-        return new Decision(resultingHold, Optional.of(incident), timer);
+    static Decision of(KeyState resultingState, List<Incident> incidents, TimerInstruction timer) {
+        return new Decision(resultingState, incidents, timer, false);
+    }
+
+    static Decision dropped(KeyState unchanged) {
+        return new Decision(unchanged, List.of(), TimerInstruction.KEEP, true);
     }
 }

@@ -6,6 +6,7 @@ Design notes for the SD-WAN monitoring pipeline exercise. The exercise source is
 | --- | --- |
 | [adr/0001-dagster-polling-enrichment-publishing.md](adr/0001-dagster-polling-enrichment-publishing.md) | How the producer polls slow vendor hosts, enriches edges, and what it publishes |
 | [adr/0002-flink-incident-hold-timers.md](adr/0002-flink-incident-hold-timers.md) | How outages are held before incidents open, and how they resolve |
+| [adr/0003-incident-identity-from-reading-time.md](adr/0003-incident-identity-from-reading-time.md) | How the job keeps the same incident ID for an outage on every run, however readings arrive |
 | [features/network_incidents.feature](features/network_incidents.feature) | Incident rules as Gherkin scenarios, in business terms |
 | [diagrams/01-container.md](diagrams/01-container.md) | What runs and how data moves |
 | [diagrams/02-polling-sequence.md](diagrams/02-polling-sequence.md) | Two sensor ticks, showing per-host runs and the `host_3` overlap |

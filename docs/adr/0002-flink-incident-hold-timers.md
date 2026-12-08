@@ -2,6 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-04
+- **Amended by:** [ADR-0003](0003-incident-identity-from-reading-time.md), on the triggering check, late readings, `openedAt` and `NOT_MONITORED`
 
 One keyed function per edge serial holds the device and link state machines on event time, using the vendor's down-since time for deadlines. It opens an incident when a reading shows the outage has outlasted the hold, with an event-time timer as the backstop.
 
