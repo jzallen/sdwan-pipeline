@@ -125,34 +125,11 @@ While the edge is offline, every link check is `UNKNOWN`, because the device out
 
 ## How to run and verify
 
-The Docker setup is unchanged from the brief, so `docker compose up --build` in `data-pipeline-exercise/` runs the Dagster job and the incident job; the only setup changes are the Flink jar name in `flink-job/Dockerfile`, the message in `submit.sh`, and the job's dependencies and build settings in `pom.xml`.
+The Docker setup is unchanged from the brief, so `docker compose up --build` in `data-pipeline-exercise/` runs the Dagster job and the incident job. The only setup changes are the Flink jar name in `flink-job/Dockerfile`, the message in `submit.sh`, and the job's dependencies and build settings in `pom.xml`.
 
-Run these from `data-pipeline-exercise/`. Readings on `network-events`, one per edge per tick (`SIM-1-00001` offline, `00016` failed `GE1`, `00019` no inventory row, `00020` never activated):
+On startup, the `flink-job` container submits the incident job to the Flink JobManager. In Dagster, the `company_inventory` asset materializes once because it is missing. The poll sensor runs by default and skips its ticks until that inventory is stored. After that, every 3 minutes it starts one run per vendor host. Readings land on the `network-events` topic as each host's run finishes. Incidents land on the `network-incidents` topic once an outage outlasts its hold, which is 5 minutes for a device and 10 minutes for a link. Both topics can be watched in Kafka UI (port 8082), the runs in the Dagster UI (port 3000), and the job in the Flink UI (port 8081).
 
-```bash
-docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh \
-  --bootstrap-server localhost:9092 --topic network-events --from-beginning \
-  --timeout-ms 10000 --property print.key=true 2>/dev/null \
-  | grep -E '^SIM-1-000(01|16|19|20)\s' | tail -4
-```
-
-Incidents on `network-incidents`, after the hold:
-
-```bash
-docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh \
-  --bootstrap-server localhost:9092 --topic network-incidents --from-beginning \
-  --timeout-ms 10000 --property print.key=true --property print.timestamp=true \
-  --property key.separator=' | ' 2>/dev/null > incidents.log
-```
-
-Every `OPENED` incident was held exactly 300 s (device) or 600 s (link):
-
-```bash
-cut -d'|' -f3- incidents.log | jq -r 'select(.event=="OPENED")
-  | [.type, ((.openedAt|fromdate) - (.startedAt|fromdate))] | @tsv' | sort | uniq -c
-```
-
-The full checks, with the expected incidents per simulator case and the redeploy comparison, are in [`docs/verification/network-events.md`](docs/verification/network-events.md) and [`docs/verification/network-incidents.md`](docs/verification/network-incidents.md).
+For command-line checks, including the expected incidents for each simulator case and a redeploy comparison, see [`docs/verification/network-events.md`](docs/verification/network-events.md) and [`docs/verification/network-incidents.md`](docs/verification/network-incidents.md).
 
 ## Assumptions
 
