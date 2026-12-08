@@ -49,7 +49,7 @@ class IncidentRuleTest {
     }
 
     @Test
-    @DisplayName("A further down check keeps the first one and the running timer")
+    @DisplayName("A further down check keeps the triggering check and the running timer")
     void onCheck_DownWhilePending_KeepsFirstDownAndTimer() {
         Hold pending = new Pending(device(Health.DOWN, "10:00"));
 
@@ -71,7 +71,7 @@ class IncidentRuleTest {
     }
 
     @Test
-    @DisplayName("The timer opens a pending device hold from its first down check")
+    @DisplayName("The timer opens a pending device hold from its triggering check")
     void onTimer_PendingDeviceHold_OpensDeviceOutage() {
         Hold pending = new Pending(device(Health.DOWN, "10:00"));
 

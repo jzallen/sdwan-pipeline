@@ -44,11 +44,11 @@ public final class IncidentRule {
         if (!(hold instanceof Pending pending)) {
             return Decision.of(hold, TimerInstruction.KEEP);
         }
-        Check first = pending.firstDown();
+        Check trigger = pending.triggeringCheck();
         return Decision.publishing(
-                new Open(first),
-                Incident.opened(first.type(), first.serialNumber(), first.interfaceName(),
-                        first.at(), now, first.company()),
+                new Open(trigger),
+                Incident.opened(trigger.type(), trigger.serialNumber(), trigger.interfaceName(),
+                        trigger.at(), now, trigger.company()),
                 TimerInstruction.KEEP);
     }
 
@@ -58,8 +58,8 @@ public final class IncidentRule {
     }
 
     private static Incident resolved(Open open, Instant at) {
-        Check first = open.firstDown();
+        Check trigger = open.triggeringCheck();
         return Incident.resolved(
-                first.type(), first.serialNumber(), first.interfaceName(), first.at(), at, first.company());
+                trigger.type(), trigger.serialNumber(), trigger.interfaceName(), trigger.at(), at, trigger.company());
     }
 }
