@@ -27,7 +27,7 @@ class FlinkTypesTest {
     }
 
     @Test
-    @DisplayName("An incident survives Flink's serializer without Kryo")
+    @DisplayName("An incident survives Flink's serializer")
     void incidentSerializer_ResolvedIncident_RoundTripsUnchanged() throws Exception {
         Incident incident = Incident.resolved(
                 IncidentType.LINK_FAILURE, "EDGE-1", "GE1",
@@ -38,7 +38,7 @@ class FlinkTypesTest {
     }
 
     @Test
-    @DisplayName("A link check survives Flink's serializer without Kryo")
+    @DisplayName("A link check survives Flink's serializer")
     void checkSerializer_LinkCheckWithCompany_RoundTripsUnchanged() throws Exception {
         Check check = new Check(
                 "EDGE-1", "GE1", Health.DOWN, Instant.parse("2026-12-07T10:00:00Z"), "{\"companyId\":\"C-NORTH\"}");
@@ -47,7 +47,7 @@ class FlinkTypesTest {
     }
 
     @Test
-    @DisplayName("A stored hold survives Flink's serializer without Kryo")
+    @DisplayName("A stored hold survives Flink's serializer")
     void storedHoldSerializer_OpenHold_RoundTripsUnchanged() throws Exception {
         StoredHold hold = new StoredHold(
                 new Check("EDGE-1", null, Health.DOWN, Instant.parse("2026-12-07T10:00:00Z"), null), true);
