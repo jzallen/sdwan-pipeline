@@ -9,7 +9,7 @@ Dagster polls each vendor host in its own run every 3 minutes, enriches each edg
 
 - **Slow hosts.** `host_1`, `host_2` and `host_3` answer after 1, 2 and 3 minutes, with 100, 200 and 1,000 edges. Polling them one after another takes 6 minutes.
 - **Cadence.** The job is due every 3 minutes, so a single run that waits on all hosts always overlaps the next tick.
-- **Inventory.** `GET /company/inventory` is to be treated as expensive and rarely changing. It covers 1,295 vendor serials plus 5 `COMPANY-ONLY-*` rows, and it lacks index 19 on each host.
+- **Inventory.** `GET /company/inventory` is to be treated as expensive and rarely changing. It covers 1,297 vendor serials plus 5 `COMPANY-ONLY-*` rows, and it lacks index 19 on each host.
 - **Downstream need.** A stream processor reads `network-events` and opens an incident when a device or link stays down past a hold period. It must be able to tell a device outage, a link failure and a healthy device or link apart, and it needs healthy readings to cancel its pending timers.
 - **Given setup.** Runs execute in the daemon container. `requests` and `confluent-kafka` are installed. Kafka has one partition per topic.
 
@@ -138,7 +138,6 @@ New fields can be added at any time. Removing a field or changing what it means 
 - [ ] Retry with backoff on a vendor 5xx or timeout, still inside the 3-minute window
 - [ ] Register a schema (Avro or JSON Schema) for `network-events`
 - [x] Flag inventory rows no vendor host reports, with the daily `company_inventory` check (see the `COMPANY-ONLY-*` decision above)
-- [ ] Add a freshness check that alerts when a host hasn't published for more than 2 ticks
 
 ## Assumptions
 
