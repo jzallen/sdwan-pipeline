@@ -7,19 +7,22 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.flink.util.Collector;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class NetworkEventChecksTest {
 
     @Test
-    void anUnreadableRecordYieldsNoChecksInsteadOfStoppingTheJob() {
+    @DisplayName("An unreadable record yields no checks instead of stopping the job")
+    void flatMap_UnreadableRecord_EmitsNoChecks() {
         List<Check> collected = collect("{\"serialNumber\":");
 
         assertEquals(List.of(), collected);
     }
 
     @Test
-    void aReadableRecordYieldsACheckForTheDeviceAndEachLink() {
+    @DisplayName("A readable record yields a check for the device and each link")
+    void flatMap_ReadableRecord_EmitsDeviceCheckAndOneCheckPerLink() {
         List<Check> collected = collect("""
                 {"serialNumber": "SIM-1-00021", "observedAt": "2026-09-01T00:10:00Z",
                  "edgeState": "CONNECTED", "deviceStatus": "HEALTHY",

@@ -8,12 +8,14 @@ import exercise.model.IncidentType;
 import java.time.Instant;
 import java.util.List;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class IncidentRecordSchemaTest {
 
     @Test
-    void anIncidentIsSentToTheTopicKeyedBySerialNumberWithItsJsonBody() {
+    @DisplayName("An incident is sent to the topic keyed by serial number with its JSON body")
+    void serialize_Incident_KeysBySerialNumberWithJsonValue() {
         Incident incident = Incident.opened(
                 IncidentType.LINK_FAILURE, "SIM-1-00010", "GE1",
                 Instant.parse("2026-12-04T09:52:00Z"), Instant.parse("2026-12-04T10:03:00Z"),

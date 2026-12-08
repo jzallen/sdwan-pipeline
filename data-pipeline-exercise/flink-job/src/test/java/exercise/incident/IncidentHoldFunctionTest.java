@@ -15,6 +15,7 @@ import java.util.List;
 import org.apache.flink.api.common.typeinfo.Types;
 import org.apache.flink.streaming.api.operators.KeyedProcessOperator;
 import org.apache.flink.streaming.util.KeyedOneInputStreamOperatorTestHarness;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /** Drives {@link IncidentHoldFunction} one check and one clock tick at a time. */
@@ -50,7 +51,8 @@ class IncidentHoldFunctionTest {
     }
 
     @Test
-    void aDeviceThatStaysDownForFiveMinutesOpensAnIncidentWhenTheTimerFires() throws Exception {
+    @DisplayName("A device that stays down for five minutes opens an incident when the timer fires")
+    void onTimer_DeviceDownForFiveMinutes_EmitsDeviceOutageOpened() throws Exception {
         try (var harness = harness("10:00")) {
             feed(harness, device(Health.DOWN, "10:00"));
 
@@ -64,7 +66,8 @@ class IncidentHoldFunctionTest {
     }
 
     @Test
-    void aHealthyReadingBeforeTheHoldExpiresDropsTheTimerWithoutAnIncident() throws Exception {
+    @DisplayName("A healthy reading before the hold expires drops the timer without an incident")
+    void processElement_HealthyBeforeHoldExpires_DeletesTimerAndEmitsNothing() throws Exception {
         try (var harness = harness("10:00")) {
             feed(harness, device(Health.DOWN, "10:00"));
 
@@ -79,7 +82,8 @@ class IncidentHoldFunctionTest {
     }
 
     @Test
-    void aHealthyReadingAfterAnOpenIncidentResolvesIt() throws Exception {
+    @DisplayName("A healthy reading after an open incident resolves it")
+    void processElement_HealthyWhileIncidentOpen_EmitsResolved() throws Exception {
         try (var harness = harness("10:00")) {
             feed(harness, device(Health.DOWN, "10:00"));
             harness.setProcessingTime(at("10:05").toEpochMilli());
@@ -97,7 +101,8 @@ class IncidentHoldFunctionTest {
     }
 
     @Test
-    void repeatedDownReadingsWaitOnTheFirstTimerAndOpenOneIncident() throws Exception {
+    @DisplayName("Repeated down readings wait on the first timer and open one incident")
+    void processElement_RepeatedDownChecks_KeepsOneTimerAndOpensOnce() throws Exception {
         try (var harness = harness("10:00")) {
             feed(harness, device(Health.DOWN, "10:00"));
             harness.setProcessingTime(at("10:02").toEpochMilli());
@@ -117,7 +122,8 @@ class IncidentHoldFunctionTest {
     }
 
     @Test
-    void aFailedLinkOfAConnectedDeviceOpensAfterItsOwnTenMinuteHold() throws Exception {
+    @DisplayName("A failed link of a connected device opens after its own ten-minute hold")
+    void onTimer_LinkDownForTenMinutesOnConnectedDevice_EmitsLinkFailureOpened() throws Exception {
         Reading reading = new Reading(
                 "EDGE-1", at("10:00"), EdgeState.CONNECTED, at("09:00"), DeviceStatus.HEALTHY,
                 List.of(new Link("GE1", "DISCONNECTED", at("09:58"), LinkStatus.FAILED)), COMPANY);
